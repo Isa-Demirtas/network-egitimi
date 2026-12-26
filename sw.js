@@ -1,5 +1,5 @@
 /* Dosyalar değiştiğinde SURUM artırılır, eski kopyalar silinir. */
-const SURUM = 'ne-1';
+const SURUM = 'ne-2';
 const DOSYALAR = [
   './',
   'manifest.webmanifest',

@@ -66,8 +66,78 @@
     yol: [5, 6],
     hizmet: [5, 6],
   };
-  const ileri = (i, j) => ILERI[BOLUM[i].id].includes(j);
-  const TOPLAM = BOLUM.reduce((a, b) => a + b.ders.length, 0);
+  const ileri = (i, j) => !!ILERI[BOLUM[i].id]?.includes(j);
+  /* İki ayrı program. Birim: menüde görünen konu, L içindeki dersler [bölüm, ders] olarak durur. */
+  const TEMEL = BOLUM.slice(0, 8).map((b, i) => ({
+    id: b.id,
+    t: b.t,
+    kisa: KISA[b.id] || b.t,
+    alt: ALT[b.id],
+    foto: FOTO[b.id],
+    renk: 'k' + (i + 1),
+    L: b.ders.map((_, j) => [i, j]),
+  }));
+  const MODUL = [
+    ['vaka', 'Arıza vakaları', 'Adım adım çözüm', ['gri', 'Beyaz zeminde gri ağ kablosu'], 'vaka 1 2 3 4 5 6'],
+    [
+      'plan',
+      'Adres tasarımı',
+      'VLSM, kampüs, IPv6',
+      ['kabin', 'Gruplara ayrılmış turkuaz ve sarı kablolar'],
+      'subnet 5 6 7 ip 7',
+    ],
+    [
+      'protokol',
+      'Protokollerin içi',
+      'TCP, başlıklar, sinyal',
+      ['veri', 'Veri merkezi salonu, kablo tavaları ve kabinler'],
+      'temel 6 osi 7 6 ip 6 kablo 6',
+    ],
+    [
+      'kampus',
+      'Kampüs ve veri merkezi',
+      'STP, LACP, VXLAN',
+      ['switch', 'Fiber bağlantıların takıldığı switch portları'],
+      'switch 5 6 7 kablo 7',
+    ],
+    [
+      'rota',
+      'İleri yönlendirme',
+      'OSPF, BGP, yedeklilik',
+      ['dunya', 'Uzaydan gece görünen şehir ışıkları'],
+      'yol 4 5 6 7',
+    ],
+    [
+      'isletme',
+      'Güvenlik ve işletme',
+      'ACL, TLS, izleme',
+      ['panel', 'Numaralı patch panele takılı kablolar'],
+      'hizmet 4 6 7 5',
+    ],
+    ['proje', 'Ofis ağı projesi', 'Sıfırdan teslime', ['mavi', 'Mavi ağ kabloları'], 'proje 1 2 3 4 5'],
+  ].map(([id, t, alt, foto, d], n) => {
+    const L = [];
+    let i = 0;
+    for (const x of d.split(' ')) {
+      if (/\d/.test(x)) L.push([i, x - 1]);
+      else i = BOLUM.findIndex((b) => b.id === x);
+    }
+    return {
+      id,
+      t,
+      kisa: { kampus: 'Kampüs ağı', rota: 'Yönlendirme', isletme: 'Güvenlik', protokol: 'Protokoller' }[id] || t,
+      alt,
+      foto,
+      renk: 'f' + (n + 1),
+      L,
+    };
+  });
+  const usta = () => profil?.seviye === 'orta',
+    prog = () => (usta() ? MODUL : TEMEL),
+    birimBul = (id) => prog().find((b) => b.id === id) || TEMEL.concat(MODUL).find((b) => b.id === id),
+    icinde = (b, i, j) => b.L.findIndex((x) => x[0] === i && x[1] === j),
+    birimi = (i, j) => [...prog(), ...TEMEL, ...MODUL].find((b) => icinde(b, i, j) >= 0),
+    TOPLAM = () => prog().reduce((a, b) => a + b.L.length, 0);
   const URET = {
     temel: bank('temel'),
     kablo: bank('kablo'),
@@ -77,9 +147,16 @@
     switch: bank('switch'),
     yol: bank('yol'),
     hizmet: bank('hizmet'),
+    vaka: bank('vaka'),
+    plan: () => (R(5) < 2 ? bank('plan')() : pick([ozetSor, kacinciSor, ihtiyacSor])()),
+    protokol: bank('protokol'),
+    kampus: bank('kampus'),
+    rota: bank('rota'),
+    isletme: bank('isletme'),
+    proje: bank('proje'),
   };
   URET.hesap = () => pick(Object.values(HESAP))();
-  URET.karisik = () => pick(BOLUM.map((b) => URET[b.id]))();
+  URET.karisik = () => URET[pick(prog()).id]();
   function ihtiyacSor() {
     const n = int(5, 400),
       p = needP(n),
@@ -205,7 +282,11 @@
           .map((x) => x.split(' | ').map(ic))
           .map(([s, c]) => `<details><summary>${s}</summary><p>${c}</p></details>`)
           .join('')}</section>`;
-      else if (l.startsWith('$ ')) h += `<pre tabindex="0">${al(/^\$ /).map(esc).join('\n')}</pre>`;
+      else if (l.startsWith('> ')) {
+        const [s, c] = l.slice(2).split(' | ').map(ic);
+        h += `<details class="karar"><summary>${s}</summary><p>${c}</p></details>`;
+        i++;
+      } else if (l.startsWith('$ ')) h += `<pre tabindex="0">${al(/^\$ /).map(esc).join('\n')}</pre>`;
       else if (l.startsWith('- '))
         h += `<ul>${al(/^- /)
           .map((x) => `<li>${ic(x)}</li>`)
@@ -244,30 +325,27 @@
       delete stat[a];
     }
   const okundu = (id) => oku[id] || [],
-    nOku = () => BOLUM.reduce((a, b) => a + okundu(b.id).length, 0);
+    okur = (i, j) => okundu(BOLUM[i].id).includes(j),
+    bOku = (b) => b.L.filter((x) => okur(...x)).length,
+    nOku = () => prog().reduce((a, b) => a + bOku(b), 0);
   const pct = (id) => {
     const s = stat[id];
     return s && s.last.length ? Math.round((100 * s.last.reduce((a, b) => a + b, 0)) / s.last.length) : null;
   };
-  /* profil: ad ve seviye. "sifir" seçen önce bütün temel dersleri görür */
+  /* profil: ad ve seviye. "sifir" temel konuları, "orta" ileri modülleri açar */
   let profil = load('agpratik-profil', null),
     girdi = false;
   try {
     girdi = !!sessionStorage.getItem('agpratik-girdi');
   } catch {}
   const siradaki = () => {
-    const a = [];
-    BOLUM.forEach((b, i) =>
-      b.ders.forEach((_, j) => {
-        if (!okundu(b.id).includes(j)) a.push([i, j]);
-      }),
-    );
-    return (profil?.seviye === 'sifir' && a.find((x) => !ileri(...x))) || a[0] || null;
+    const a = prog().flatMap((b) => b.L.filter((x) => !okur(...x)));
+    return (!usta() && a.find((x) => !ileri(...x))) || a[0] || null;
   };
+  /* birimde sıradaki dersin adresi, yoksa null */
   const sonraki = (i, j) => {
-    for (let k = j + 1; k < BOLUM[i].ders.length; k++)
-      if (profil?.seviye !== 'sifir' || ileri(i, j) || !ileri(i, k)) return k;
-    return -1;
+    const b = birimi(i, j);
+    return b.L.slice(icinde(b, i, j) + 1).find((x) => usta() || ileri(i, j) || !ileri(...x)) || null;
   };
   const selam = () => {
     const h = new Date().getHours();
@@ -290,7 +368,7 @@
         d.g
           .replace(/^(\[foto:.*|{{.*)$/gm, '')
           .replace(/\*\*|\[\[|\]\]/g, '')
-          .replace(/^(#+|[-$!=|]|\d+\.) /gm, '')
+          .replace(/^(#+|[-$!=|?>]|\d+\.) /gm, '')
           .replace(/\s+/g, ' '),
       );
       return { i, j, t: d.t, m, s: sade(m), b: sade(d.t) };
@@ -335,35 +413,37 @@
 
   const link = (i, j) => `#${BOLUM[i].id}-${j + 1}`;
 
-  /* giriş: kılıftan çıkan sekiz damar */
+  /* giriş: temel programda sekiz bakır damar, ileri programda ince fiberler */
   function kablo() {
+    const B = prog(),
+      ince = usta();
     const W = document.documentElement.clientWidth,
       m = Math.max(20, (W - 980) / 2),
-      g = 13,
+      g = ince ? 6 : 13,
       ar = W < 500 ? 14.5 : 19,
       pw = Math.min(130, Math.max(58, W * 0.15)),
       H = 80,
       px = W - m - pw,
-      n = BOLUM.length,
+      n = B.length,
       h = 30 + n * H,
       y = (i) => 66 + i * H,
       x = (i) => m + 8 + (n - 1 - i) * ar,
-      CC = ['o', 'o', 'g', 'b', 'b', 'g', 'n', 'n'];
+      CC = ince ? ['b', 'o', 'g', 'n', 'mid', 'bad', 'gold'] : ['o', 'o', 'g', 'b', 'b', 'g', 'n', 'n'];
     let d = '';
     for (let i = n - 1; i >= 0; i--) {
       const c = `var(--${CC[i]})`,
         p = `M${x(i)} 0V${y(i) - 16}Q${x(i)} ${y(i)} ${x(i) + 16} ${y(i)}H${px + pw * 0.5}`,
-        s = i % 2 === 0;
+        s = !ince && i % 2 === 0;
       d += `<path d="${p}" stroke="color-mix(in srgb,${c} 65%,#000)" stroke-width="${g + 2}"/><path d="${p}" stroke="${s ? 'var(--sheath)' : c}" stroke-width="${g}"/>${s ? `<path d="${p}" stroke="${c}" stroke-width="${g}" stroke-dasharray="9 17"/>` : ''}`;
     }
-    const pins = BOLUM.map((b, i) => {
-      const on = okundu(b.id).length === b.ders.length;
+    const pins = B.map((b, i) => {
+      const on = bOku(b) === b.L.length;
       return `<rect x="${px + pw * 0.5}" y="${y(i) - 9}" width="${pw * 0.5 - 3}" height="18" fill="${on ? 'var(--gold)' : 'light-dark(#b9c2ca,#7d8892)'}" stroke="${on ? '#9d7722' : 'light-dark(#8e99a3,#a3adb6)'}"/>`;
     }).join('');
-    return `<div class="kab" style="height:${h}px"><svg width="${W}" height="${h}" aria-hidden="true"><g><path d="M${px} 34H${W - m - 5}q5 0 5 5V${h - 9}q0 5-5 5H${px}z" fill="light-dark(#dfe5ea,#48525c)" stroke="light-dark(#9aa5af,#77838e)" stroke-width="2"/><path d="M${px} 34h${pw * 0.2}V${h - 4}H${px}z" fill="light-dark(#c5ced6,#5a656f)"/></g><g fill="none">${d}</g>${pins}</svg>${BOLUM.map(
+    return `<div class="kab" style="height:${h}px"><svg width="${W}" height="${h}" aria-hidden="true"><g><path d="M${px} 34H${W - m - 5}q5 0 5 5V${h - 9}q0 5-5 5H${px}z" fill="light-dark(#dfe5ea,#48525c)" stroke="light-dark(#9aa5af,#77838e)" stroke-width="2"/><path d="M${px} 34h${pw * 0.2}V${h - 4}H${px}z" fill="light-dark(#c5ced6,#5a656f)"/></g><g fill="none">${d}</g>${pins}</svg>${B.map(
       (b, i) => {
-        const k = okundu(b.id).length;
-        return `<a href="#${b.id}" style="top:${y(i) - 60}px;left:${m + 8 * ar + 16}px;right:${m + pw + 8}px"><b>${KISA[b.id] || b.t}</b><span>${k ? `${b.ders.length} dersin ${k}’${['', 'i', 'si', 'ü', 'ü', 'i', 'sı', 'si'][k]} okundu` : ALT[b.id]}</span></a>`;
+        const k = bOku(b);
+        return `<a href="#${b.id}" style="top:${y(i) - 60}px;left:${m + 8 * ar + 16}px;right:${m + pw + 8}px"><b>${b.kisa}</b><span>${k ? `${b.L.length} dersin ${k}’${['', 'i', 'si', 'ü', 'ü', 'i', 'sı', 'si'][k]} okundu` : b.alt}</span></a>`;
       },
     ).join('')}</div>`;
   }
@@ -389,6 +469,10 @@
     const k = LAB.GOREV.findIndex((_, i) => !b.includes(i));
     return k < 0 ? 0 : k;
   };
+  const sevAc = (s) =>
+    s === 'orta'
+      ? 'Arıza vakaları, adres tasarımı, ileri konular ve baştan sona bir ofis ağı projesi açılır.'
+      : 'Ağın ne olduğundan başlar, sekiz konuyu sırayla öğrenirsin.';
   const V = {
     hos() {
       const d = profil && location.hash !== '#hosgeldin',
@@ -396,44 +480,59 @@
         K = (src, alt) =>
           `<picture><source media="(min-width:760px)" srcset="foto/sari.jpg"><img src="foto/karsilama.jpg" width="822" height="1462" alt="" fetchpriority="high"></picture>`;
       return d
-        ? `<section class="hos">${K()}<div class="yazi"><h1>${profil.ad ? 'Hoş geldin,<br>' + esc(profil.ad) : 'Tekrar<br>hoş geldin'}</h1></div><div class="alan">${s ? `<p>${okundu(BOLUM[s[0]].id).length || nOku() ? 'Şurada kalmıştın' : 'İlk dersin'}<b>${BOLUM[s[0]].ders[s[1]].t}</b></p><button class="do" data-a="gir" data-v="1">Derse ${nOku() ? 'devam et' : 'başla'}</button>` : '<p>Bütün dersleri bitirdin.<b>Tebrikler</b></p>'}<button class="ikinci" data-a="gir" data-v="0">Bütün dersleri göster</button></div></section>`
-        : `<section class="hos ilk">${K()}<div class="yazi"><h1>Eğitime<br>hoş geldin</h1><p>Kablodan yönlendirmeye, ağı birlikte öğreneceğiz.</p></div><form class="alan" id="tanis"><label for="ad">Sana nasıl seslenelim?</label><input id="ad" maxlength="18" autocomplete="given-name" autocapitalize="words" enterkeyhint="done" placeholder="Adın" value="${esc(profil?.ad || '')}"><fieldset><legend>Ağ bilgin nasıl?</legend><label><input type="radio" name="sev" value="sifir" ${profil?.seviye !== 'orta' ? 'checked' : ''}><span>Yeni başlıyorum</span></label><label><input type="radio" name="sev" value="orta" ${profil?.seviye === 'orta' ? 'checked' : ''}><span>Temelim var</span></label></fieldset><button class="do">${profil ? 'Kaydet' : 'Eğitime başla'}</button></form></section>`;
+        ? `<section class="hos">${K()}<div class="yazi"><h1>${profil.ad ? 'Hoş geldin,<br>' + esc(profil.ad) : 'Tekrar<br>hoş geldin'}</h1></div><div class="alan">${s ? `<p>${nOku() ? 'Şurada kalmıştın' : 'İlk dersin'}<b>${BOLUM[s[0]].ders[s[1]].t}</b></p><button class="do" data-a="gir" data-v="1">Derse ${nOku() ? 'devam et' : 'başla'}</button>` : '<p>Bütün dersleri bitirdin.<b>Tebrikler</b></p>'}<button class="ikinci" data-a="gir" data-v="0">Bütün dersleri göster</button></div></section>`
+        : `<section class="hos ilk">${K()}<div class="yazi"><h1>Eğitime<br>hoş geldin</h1><p>Kablodan yönlendirmeye, ağı birlikte öğreneceğiz.</p></div><form class="alan" id="tanis"><label for="ad">Sana nasıl seslenelim?</label><input id="ad" maxlength="18" autocomplete="given-name" autocapitalize="words" enterkeyhint="done" placeholder="Adın" value="${esc(profil?.ad || '')}"><fieldset><legend>Ağ bilgin nasıl?</legend><label><input type="radio" name="sev" value="sifir" ${profil?.seviye !== 'orta' ? 'checked' : ''}><span>Yeni başlıyorum</span></label><label><input type="radio" name="sev" value="orta" ${profil?.seviye === 'orta' ? 'checked' : ''}><span>Temelim var</span></label></fieldset><p id="sevac">${sevAc(profil?.seviye)}</p><button class="do">${profil ? 'Kaydet' : 'Eğitime başla'}</button></form></section>`;
     },
     giris() {
       const s = siradaki(),
         k = nOku(),
         b = s && BOLUM[s[0]];
-      return `<section class="kilif">${img('kapak', 'Renkli ağ kablolarının takılı olduğu bir switch', 'class="kapak" fetchpriority="high"')}<div class="ic"><h1>${s ? selam() : 'Bütün dersleri bitirdin'}</h1><div class="sir">${s ? `<p><span>${k ? 'Kaldığın yer' : 'İlk ders'}</span><b>${b.ders[s[1]].t}</b></p><a class="do" href="${link(...s)}">${k ? 'Devam et' : 'Başla'}</a>` : `<p><span>Sırada</span><b>Karışık sınav</b></p><a class="do" href="#karisik-soru">Sınava gir</a>`}</div></div><div class="cetvel" role="img" aria-label="${TOPLAM} dersin ${k} tanesi okundu">${BOLUM.map((b) => `<span>${b.ders.map((_, j) => `<i class="${okundu(b.id).includes(j) ? 'v' : ''}"></i>`).join('')}</span>`).join('')}</div></section>${kablo()}<div class="sar">${KUR()}</div>`;
+      return `<section class="kilif">${usta() ? img('fiber', 'Fiber kabloların takılı olduğu bir panel', 'class="kapak" fetchpriority="high"') : img('kapak', 'Renkli ağ kablolarının takılı olduğu bir switch', 'class="kapak" fetchpriority="high"')}<div class="ic"><h1>${s ? selam() : 'Bütün dersleri bitirdin'}</h1><div class="sir">${s ? `<p><span>${k ? 'Kaldığın yer' : 'İlk ders'}</span><b>${b.ders[s[1]].t}</b></p><a class="do" href="${link(...s)}">${k ? 'Devam et' : 'Başla'}</a>` : `<p><span>Sırada</span><b>Karışık sınav</b></p><a class="do" href="#karisik-soru">Sınava gir</a>`}</div></div><div class="cetvel" style="grid-template-columns:repeat(${prog().length},1fr)" role="img" aria-label="${TOPLAM()} dersin ${k} tanesi okundu">${prog()
+        .map(
+          (b) =>
+            `<span style="grid-template-columns:repeat(${b.L.length},1fr)">${b.L.map((x) => `<i class="${okur(...x) ? 'v' : ''}"></i>`).join('')}</span>`,
+        )
+        .join(
+          '',
+        )}</div></section>${kablo()}<div class="sar"><a class="txt" href="#diger">${usta() ? 'Temel konulara dön' : 'İleri modüllere bak'}</a>${KUR()}</div>`;
     },
     sinav() {
       const sat = (id, t, n, k) => {
         const p = pct(id);
-        return `<a href="#${id}-soru"><b>${t}</b><span>${p == null ? n + ' soru' : '%' + p}</span>${k ? `<div class="fill k${k}"><i style="width:${p || 0}%"></i></div>` : ''}</a>`;
+        return `<a href="#${id}-soru"><b>${t}</b><span>${p == null ? n + ' soru' : '%' + p}</span>${k ? `<div class="fill ${k}"><i style="width:${p || 0}%"></i></div>` : ''}</a>`;
       };
       const y = yarim(),
         z = zamani().length,
         Yn = Object.values(yanlis),
         gun = Yn.length && Math.max(1, Math.ceil((Math.min(...Yn.map((x) => x.t)) - Date.now()) / GUN));
       const hp = pct('hesap');
-      return `<h1>Alıştırma</h1>${y ? `<a class="do genis" href="#${y.id}-soru">Yarım kalan sınava dön, ${y.i + 1} / ${y.list.length}</a>` : ''}<a class="${y ? 'txt' : 'do genis'}" href="#karisik-soru">Karışık sınav, 20 soru</a>${Yn.length ? `<div class="tekrar"><b>Yanlışların</b>${z ? `<p>${z} soru tekrar edilmeyi bekliyor.</p><a class="do" href="#yanlis-soru">Tekrar et</a>` : `<p>${Yn.length} soru var. Sıradaki tekrar ${gun === 1 ? 'yarın' : gun + ' gün sonra'}.</p>`}</div>` : ''}<div class="iki-k"><a href="#hesap-soru"><b>Hesap soruları</b><span>Şık yok, cevabı sen yazarsın. Yanlışsa nerede saptığını söyler.${hp == null ? '' : ` Son başarın %${hp}.`}</span></a><a href="#lab"><b>Sanal switch</b><span>Komut yaz, VLAN ve trunk kur, arızayı bul. ${labBitti().length} / ${LGN} görev tamam.</span></a></div><h2 class="bos">Konu testleri</h2><div class="rows">${BOLUM.map((b, i) => sat(b.id, b.t, 10, i + 1)).join('')}</div>`;
+      return `<h1>Alıştırma</h1>${y ? `<a class="do genis" href="#${y.id}-soru">Yarım kalan sınava dön, ${y.i + 1} / ${y.list.length}</a>` : ''}<a class="${y ? 'txt' : 'do genis'}" href="#karisik-soru">Karışık sınav, 20 soru</a>${Yn.length ? `<div class="tekrar"><b>Yanlışların</b>${z ? `<p>${z} soru tekrar edilmeyi bekliyor.</p><a class="do" href="#yanlis-soru">Tekrar et</a>` : `<p>${Yn.length} soru var. Sıradaki tekrar ${gun === 1 ? 'yarın' : gun + ' gün sonra'}.</p>`}</div>` : ''}<div class="iki-k"><a href="#hesap-soru"><b>Hesap soruları</b><span>Şık yok, cevabı sen yazarsın. Yanlışsa nerede saptığını söyler.${hp == null ? '' : ` Son başarın %${hp}.`}</span></a><a href="#lab"><b>Sanal switch</b><span>Komut yaz, VLAN ve trunk kur, arızayı bul. ${labBitti().length} / ${LGN} görev tamam.</span></a></div><h2 class="bos">Konu testleri</h2><div class="rows">${prog()
+        .map((b) => sat(b.id, b.t, 10, b.renk))
+        .join('')}</div>`;
     },
-    bolum(i) {
-      const b = BOLUM[i],
-        p = pct(b.id);
-      return `<a class="geri" href="#giris"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 7 12l8 8"/></svg>Dersler</a><div class="bas"><h1>${b.t}</h1><div class="ust">${img(...FOTO[b.id])}</div></div><div class="band k${i + 1}"></div><ol class="dl">${b.ders.map((d, j) => `<li><a href="${link(i, j)}"><span>${d.t}</span>${okundu(b.id).includes(j) ? '<small>Okundu</small>' : ileri(i, j) ? '<small class="il">İleri</small>' : ''}</a></li>`).join('')}</ol><div class="acts"><a class="do" href="#${b.id}-soru">10 soru çöz</a>${p == null ? '' : `<span class="note">Son cevaplarında başarın %${p}</span>`}</div>`;
+    birim(b) {
+      const p = pct(b.id),
+        ust = prog().includes(b)
+          ? ['#giris', usta() ? 'Modüller' : 'Dersler']
+          : ['#diger', TEMEL.includes(b) ? 'Temel konular' : 'İleri modüller'];
+      return `<a class="geri" href="${ust[0]}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 7 12l8 8"/></svg>${ust[1]}</a><div class="bas"><h1>${b.t}</h1><div class="ust">${img(...b.foto)}</div></div><div class="band ${b.renk}"></div><ol class="dl">${b.L.map((x) => `<li><a href="${link(...x)}"><span>${BOLUM[x[0]].ders[x[1]].t}</span>${okur(...x) ? '<small>Okundu</small>' : TEMEL.includes(b) && ileri(...x) ? '<small class="il">İleri</small>' : ''}</a></li>`).join('')}</ol><div class="acts"><a class="do" href="#${b.id}-soru">10 soru çöz</a>${p == null ? '' : `<span class="note">Son cevaplarında başarın %${p}</span>`}</div>`;
+    },
+    diger() {
+      const D = usta() ? TEMEL : MODUL;
+      return `<a class="geri" href="#giris"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 7 12l8 8"/></svg>${usta() ? 'Modüller' : 'Dersler'}</a><h1>${usta() ? 'Temel konular' : 'İleri modüller'}</h1><p class="note" style="margin-top:12px">${usta() ? 'Bir konuda takılırsan temeline buradan dönebilirsin.' : 'Alt ağ, VLAN ve yönlendirmeyi bilen için hazırlandı. Merak ettiğini şimdi de açabilirsin.'}</p><div class="rows">${D.map((b) => `<a href="#${b.id}"><b>${b.t}</b><span>${bOku(b)}/${b.L.length} ders</span><div class="fill ${b.renk}"><i style="width:${(100 * bOku(b)) / b.L.length}%"></i></div></a>`).join('')}</div><p><a class="txt" href="#hosgeldin">Seviyeni değiştir</a></p>`;
     },
     ders(i, j) {
-      const b = BOLUM[i],
-        d = b.ders[j],
-        n = sonraki(i, j),
-        son = n < 0;
-      return `<a class="geri" href="#${b.id}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 7 12l8 8"/></svg>${KISA[b.id] || b.t}</a><h1>${d.t}</h1><div class="band k${i + 1}"></div>${icindekiler(d)}<article>${yaz(d.g)}</article><div class="acts alt"><button class="do" data-a="bitti" data-v="${i * 100 + j}">${son ? 'Okudum, sorulara geç' : 'Okudum, sıradaki: ' + b.ders[n].t}</button>${j ? `<a class="txt" href="${link(i, j - 1)}">Önceki ders</a>` : ''}</div>`;
+      const b = birimi(i, j),
+        k = icinde(b, i, j),
+        d = BOLUM[i].ders[j],
+        n = sonraki(i, j);
+      return `<a class="geri" href="#${b.id}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 7 12l8 8"/></svg>${b.kisa}</a><h1>${d.t}</h1><div class="band ${b.renk}"></div>${icindekiler(d)}<article>${yaz(d.g)}</article><div class="acts alt"><button class="do" data-a="bitti" data-v="${i * 100 + j}">${n ? 'Okudum, sıradaki: ' + BOLUM[n[0]].ders[n[1]].t : 'Okudum, sorulara geç'}</button>${k ? `<a class="txt" href="${link(...b.L[k - 1])}">Önceki ders</a>` : ''}</div>`;
     },
     soru() {
       const r = run,
         q = r.list[r.i],
         d = r.pick != null;
-      return `<div class="top"><a class="geri" href="#sinav"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg>${KISA[r.id] || r.ad}</a><span>${r.i + 1} / ${r.list.length}</span></div><div class="ten" style="grid-template-columns:repeat(${r.list.length},1fr)">${r.list.map((_, i) => `<i class="${i < r.res.length ? (r.res[i] ? 'y' : 'x') : i === r.i ? 'now' : ''}"></i>`).join('')}</div><p class="q" id="q" tabindex="-1">${tip(q.q)}</p>${q.yaz ? yazmali(q, r) : `<div class="opts">${q.o.map((o, i) => `<button data-a="ans" data-v="${i}" ${d ? 'disabled' : ''} class="${d ? (o === q.a ? 'y' : i === r.pick ? 'x' : '') : ''}"><span>${o}</span>${d && o === q.a ? '<span>Doğru</span>' : d && i === r.pick ? '<span>Yanlış</span>' : ''}</button>`).join('')}</div>`}${d ? `<div class="why" id="why" tabindex="-1"><h2>Çözüm</h2>${q.strip ? strip(q.strip) : ''}${q.rule ? rule(...q.rule) : ''}${q.s.length > 1 ? `<ol>${q.s.map((x) => `<li>${x}</li>`).join('')}</ol>` : `<p>${q.s[0]}</p>`}</div><div class="acts"><button class="do" data-a="next">${r.i + 1 < r.list.length ? 'Sıradaki soru' : 'Sonucu gör'}</button><button class="txt" data-a="rep">Bu soruda hata var, metni kopyala</button></div>` : ''}`;
+      return `<div class="top"><a class="geri" href="#sinav"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg>${birimBul(r.id)?.kisa || r.ad}</a><span>${r.i + 1} / ${r.list.length}</span></div><div class="ten" style="grid-template-columns:repeat(${r.list.length},1fr)">${r.list.map((_, i) => `<i class="${i < r.res.length ? (r.res[i] ? 'y' : 'x') : i === r.i ? 'now' : ''}"></i>`).join('')}</div><p class="q" id="q" tabindex="-1">${tip(q.q)}</p>${q.yaz ? yazmali(q, r) : `<div class="opts">${q.o.map((o, i) => `<button data-a="ans" data-v="${i}" ${d ? 'disabled' : ''} class="${d ? (o === q.a ? 'y' : i === r.pick ? 'x' : '') : ''}"><span>${o}</span>${d && o === q.a ? '<span>Doğru</span>' : d && i === r.pick ? '<span>Yanlış</span>' : ''}</button>`).join('')}</div>`}${d ? `<div class="why" id="why" tabindex="-1"><h2>Çözüm</h2>${q.strip ? strip(q.strip) : ''}${q.rule ? rule(...q.rule) : ''}${q.s.length > 1 ? `<ol>${q.s.map((x) => `<li>${x}</li>`).join('')}</ol>` : `<p>${q.s[0]}</p>`}</div><div class="acts"><button class="do" data-a="next">${r.i + 1 < r.list.length ? 'Sıradaki soru' : 'Sonucu gör'}</button><button class="txt" data-a="rep">Bu soruda hata var, metni kopyala</button></div>` : ''}`;
     },
     sonuc() {
       const r = run,
@@ -457,26 +556,26 @@
     },
     durum() {
       const k = nOku(),
-        any = k || Object.keys(stat).length;
+        any = k || prog().some((b) => stat[b.id]) || stat.karisik;
       return `<h1>Durumum</h1>${
         any
-          ? `<p class="note" style="margin-top:12px">${TOPLAM} dersin ${k} tanesini okudun.</p><div class="rows">${BOLUM.map(
-              (b, i) => {
+          ? `<p class="note" style="margin-top:12px">${TOPLAM()} dersin ${k} tanesini okudun.</p><div class="rows">${prog()
+              .map((b) => {
                 const p = pct(b.id),
-                  n = okundu(b.id).length;
-                return `<a href="#${b.id}"><b>${b.t}</b><span>${n}/${b.ders.length} ders${p == null ? '' : `, soruda %${p}`}</span><div class="fill k${i + 1}"><i style="width:${(100 * n) / b.ders.length}%"></i></div></a>`;
-              },
-            ).join(
-              '',
-            )}</div>${pct('karisik') == null ? '' : `<p>Karışık sınavda son cevaplarının %${pct('karisik')} kadarı doğru.</p>`}<p class="note">Çubuk okuduğun dersleri gösterir. Soru yüzdesi son 30 cevabına göredir. Hepsi yalnızca bu cihazda saklanır.</p><button class="txt" data-a="del">Durumumu sıfırla</button>`
-          : '<p style="margin:16px 0">Ders okudukça ve soru çözdükçe burada bölüm bölüm nerede olduğunu görürsün.</p><a class="do" href="#temel-1">İlk derse başla</a>'
+                  n = bOku(b);
+                return `<a href="#${b.id}"><b>${b.t}</b><span>${n}/${b.L.length} ders${p == null ? '' : `, soruda %${p}`}</span><div class="fill ${b.renk}"><i style="width:${(100 * n) / b.L.length}%"></i></div></a>`;
+              })
+              .join(
+                '',
+              )}</div>${pct('karisik') == null ? '' : `<p>Karışık sınavda son cevaplarının %${pct('karisik')} kadarı doğru.</p>`}<p class="note">Çubuk okuduğun dersleri gösterir. Soru yüzdesi son 30 cevabına göredir. Hepsi yalnızca bu cihazda saklanır.</p><button class="txt" data-a="del">Durumumu sıfırla</button>`
+          : '<p style="margin:16px 0">Ders okudukça ve soru çözdükçe burada bölüm bölüm nerede olduğunu görürsün.</p><a class="do" href="${link(...prog()[0].L[0])}">İlk derse başla</a>'
       }${KUR()}<p><a class="txt" href="#hosgeldin">Adını veya seviyeni değiştir</a></p>`;
     },
   };
 
   function start(id, list) {
     const kac = id === 'karisik' ? 20 : 10,
-      b = BOLUM.find((b) => b.id === id);
+      b = birimBul(id);
     if (!list && id === 'yanlis')
       list = mix(zamani())
         .slice(0, 20)
@@ -503,7 +602,8 @@
   function draw(f) {
     const h = location.hash.slice(1) || 'giris',
       m = /^([a-z]+)-(soru|\d)$/.exec(h),
-      bi = BOLUM.findIndex((b) => b.id === (m ? m[1] : h));
+      bi = BOLUM.findIndex((b) => b.id === (m ? m[1] : h)),
+      br = birimBul(m ? m[1] : h);
     let v,
       g = false,
       hs = false,
@@ -511,7 +611,7 @@
     if (
       m &&
       m[2] === 'soru' &&
-      (bi >= 0 ||
+      (br ||
         m[1] === 'karisik' ||
         m[1] === 'hesap' ||
         (m[1] === 'yanlis' && (run?.id === 'yanlis' || yarim()?.id === 'yanlis' || zamani().length)))
@@ -526,10 +626,10 @@
       v = run.i >= run.list.length ? V.sonuc() : V.soru();
     } else {
       run = null;
-      if (bi >= 0) ak = 'giris';
+      if (br || h === 'diger') ak = 'giris';
       if (m && bi >= 0 && BOLUM[bi].ders[m[2] - 1]) v = V.ders(bi, m[2] - 1);
-      else if (bi >= 0) v = V.bolum(bi);
-      else if (['hesapla', 'durum', 'sinav', 'ara', 'lab'].includes(h)) {
+      else if (br) v = V.birim(br);
+      else if (['hesapla', 'durum', 'sinav', 'ara', 'lab', 'diger'].includes(h)) {
         v = V[h]();
         if (h === 'lab') ak = 'sinav';
       } else if (h === 'yanlis-soru') {
@@ -545,6 +645,7 @@
       }
     }
     document.body.classList.toggle('g', g);
+    document.body.classList.toggle('i', usta());
     document.body.classList.toggle('h', hs);
     document.body.classList.toggle('s', !!run && run.i < run.list.length);
     W0 = innerWidth;
@@ -686,7 +787,7 @@
       oku[b.id] = [...new Set([...okundu(b.id), j])];
       save('agpratik-okunan', oku);
       const n = sonraki(i, j);
-      location.hash = n >= 0 ? link(i, n) : `#${b.id}-soru`;
+      location.hash = n ? link(...n) : `#${birimi(i, j).id}-soru`;
     },
     git(v) {
       $('#b' + v)?.scrollIntoView({ block: 'start' });
@@ -784,6 +885,10 @@
   });
   app.addEventListener('input', (e) => {
     const t = e.target;
+    if (t.name === 'sev') {
+      $('#sevac').textContent = sevAc(t.value);
+      return;
+    }
     if (t.id === 'ara') {
       aranan = t.value;
       $('#bul').innerHTML = bul();
@@ -856,5 +961,5 @@
   });
   draw();
   if (dersMi()) addEventListener('load', yereGit);
-  globalThis.__t = { BOLUM, URET, DERSCIZIM, S };
+  globalThis.__t = { BOLUM, TEMEL, MODUL, URET, DERSCIZIM, S };
 }

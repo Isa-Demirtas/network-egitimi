@@ -16,7 +16,9 @@ Kablodan yönlendirmeye Türkçe bilgisayar ağları eğitimi. Telefon için tas
 
 ## Neler var
 
-- **56 ders, 8 bölüm:** ağın temeli, kablo ve fiziksel katman, OSI ve TCP/IP, IP adresleme, alt ağlara bölme, switch ve VLAN, yönlendirme, hizmetler ve arıza giderme
+- **67 ders, iki ayrı yol.** Açılışta seviyeni seçersin, menü, dersler ve sorular ona göre değişir:
+  - **Yeni başlıyorum:** ağın temeli, kablo ve fiziksel katman, OSI ve TCP/IP, IP adresleme, alt ağlara bölme, switch ve VLAN, yönlendirme, hizmetler ve arıza giderme
+  - **Temelim var:** adım adım çözülen arıza vakaları, adres tasarımı, protokollerin içi, kampüs ve veri merkezi, ileri yönlendirme, güvenlik, baştan sona bir ofis ağı projesi
 - **Sorular:** çözümlü konu testleri, 20 soruluk karışık sınav, cevabı yazılan hesap soruları
 - **Yanlış tekrarı:** yanlış yapılan soru 1 ve 3 gün sonra yeniden sorulur
 - **Sanal switch:** komut yazarak VLAN ve trunk kurulan, arıza bulunan 5 görev

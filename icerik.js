@@ -2,7 +2,7 @@
    # bölüm kimliği | başlık     ## ders başlığı     ### ara başlık
    | tablo satırı (ilk satır başlık)     - madde     1. sıralı madde
    $ komut     ! sahadan not     {{çizim adı}}     **kalın**     [[kod]]
-   = formül     [foto:ad|açıklama]     ? soru | cevap */
+   = formül     [foto:ad|açıklama]     ? soru | cevap     > karar sorusu | cevap */
 const DERSLER = String.raw`
 # temel | Ağın temeli
 
@@ -3105,6 +3105,494 @@ Yazan otomasyona geçince kural değişir. Önce tek cihazda dene, sonra onunda,
 ! İlk otomasyonun yazma değil **okuma** olsun: her gece bütün cihazların ayarını yedekle, bir öncekiyle farkını e-postala. Riski sıfır, faydası ilk haftada görünür.
 ? Sayaç 60 saniyede 750.000.000 bayt arttı. Hız nedir? | 750.000.000 × 8 / 60 = 100 Mbps.
 ? Ses sınıfına neden üst sınır konur? | Mutlak öncelikli kuyruk sınırsız olursa diğer bütün trafiği aç bırakır.
+
+# vaka | Arıza vakaları
+
+## Pazartesi sabahı: kimse internete çıkamıyor
+Saat 08.40. 45 kişilik bir şirketten arıyorlar: "İnternet yok." Uzaktan bağlandığın sunucu sorunsuz çalışıyor, internet hattı ayakta. Yani hat değil, içeride bir şey var. Bu derste arızayı adım adım birlikte çözeceğiz. Her durakta önce kendi cevabını düşün, sonra aç.
+### Eldeki bilgi
+- Ağ 10.20.0.0/24, ağ geçidi 10.20.0.1, DHCP sunucusu 10.20.0.5.
+- Cuma akşamı her şey çalışıyordu.
+- Masaüstü bilgisayarların çoğunda sorun var, dizüstülerin bir kısmı çalışıyor.
+> İlk olarak neye bakarsın? | Çalışan ve çalışmayan birer cihazın IP ayarına. İki cihaz arasındaki fark, sebebi bulmanın en kısa yoludur. Kablo veya hat aramak için henüz erken.
+### Çalışmayan bilgisayar
+$ ipconfig /all
+$ IPv4 Address . . . . : 192.168.1.37
+$ Subnet Mask  . . . . : 255.255.255.0
+$ Default Gateway  . . : 192.168.1.1
+$ DHCP Server  . . . . : 192.168.1.1
+Bu şirkette 192.168.1.0 diye bir ağ yok. Bilgisayar adres almış, ama **yanlış yerden** almış. 169.254 ile başlayan bir adres görseydik "DHCP sunucusuna ulaşamadı" derdik. Burada durum farklı: birisi cevap vermiş.
+> 192.168.1.1 kim olabilir? | Büyük olasılıkla birinin takıp çalıştırdığı bir ev modemi. Bu adres ev cihazlarında çok yaygındır ve bu cihazlar kutudan DHCP sunucusu açık çıkar.
+### Neden bazıları çalışıyor?
+İstemci adres isterken bütün ağa seslenir (Discover) ve **ilk gelen teklifi** kabul eder. İki DHCP sunucusu varsa sonuç bir yarıştır. Küçük modem çoğu zaman daha çabuk cevap verir.
+Dizüstüler hafta sonu uykudaydı ve kiralarının süresi dolmamıştı. Süresi dolmayan kirada istemci herkese değil, doğrudan eski sunucusuna yenileme isteği gönderir. Bu yüzden onlar doğru adresle kaldı. Masaüstüler ise kapalıydı, kiraları bitmişti ve sıfırdan istediler.
+### Cihazı bulmak
+Adres elde, şimdi hangi portta olduğunu bulacağız. Çalışmayan bilgisayarda:
+$ arp -a
+$ 192.168.1.1    02-1a-4b-11-22-33   dynamic
+Switch'te bu MAC adresini ara:
+$ show mac address-table address 021a.4b11.2233
+$ Vlan   Mac Address       Type      Ports
+$   1    021a.4b11.2233    DYNAMIC   Gi0/17
+Port 17 toplantı odası. Oraya giden kişi, cuma günü Wi-Fi zayıf diye evden getirilmiş bir modem buluyor. Kablo, modemin **LAN** girişine takılmış. Bu yüzden modem şirket ağına adres dağıtıyor.
+> Modemi çıkardın. İş bitti mi? | Hayır. Yanlış adres almış bilgisayarlar kira süresi dolana kadar o adresi kullanır. Adresi yeniletmek gerekir: [[ipconfig /release]] ve [[ipconfig /renew]], ya da bilgisayarı yeniden başlatmak.
+### Bir daha olmasın
+Kök sebep modem değil, switch'in önüne gelen DHCP cevabını geçirmesidir. Yönetilebilir switch'te **DHCP snooping** açılır, yalnızca sunucunun bulunduğu port güvenilir yapılır:
+$ interface g0/24
+$  ip dhcp snooping trust
+$ exit
+$ ip dhcp snooping vlan 1
+$ ip dhcp snooping
+Artık 17. porttan gelen bir teklif daha switch'te durur. Güvenilir portu işaretlemeyi unutursan gerçek sunucunun cevabı da durur ve bütün ağ adressiz kalır. Önce trust, sonra snooping.
+### Kayıt
+| Başlık | Yazılan
+| Belirti | Masaüstü bilgisayarlar internete çıkamıyor
+| Sebep | Toplantı odasına takılan modem DHCP dağıtıyordu
+| Çözüm | Modem çıkarıldı, adresler yenilendi
+| Önlem | DHCP snooping açıldı, toplantı odasına access point istendi
+Son satıra dikkat et. Modem oraya bir ihtiyaçtan geldi: Wi-Fi çekmiyordu. İhtiyacı çözmezsen birkaç ay sonra başka bir modem gelir.
+! Adresin ilk iki sayısına bakmak çoğu DHCP arızasında yönü gösterir: 169.254 ise cevap yok, tanımadığın bir aralık ise cevap veren başka biri var.
+? Yanlış DHCP sunucusu varken dizüstülerin bir kısmı neden etkilenmedi? | Kiraları bitmemişti. Yenileme isteğini herkese değil, doğrudan eski sunucularına gönderdiler.
+? DHCP snooping'de hangi port güvenilir yapılır? | Gerçek DHCP sunucusunun veya ona giden yukarı hattın bağlı olduğu port.
+
+## Ping gidiyor, sayfa açılmıyor
+Yazılım ekibi arıyor: "Yeni sunucuya ping atabiliyoruz ama web sayfası dönüp duruyor, sonunda zaman aşımı veriyor." Sunucuyu kuran kişi servisin çalıştığından emin. Haklı da.
+### Ağ
+| Parça | Adres
+| Kullanıcılar | 10.1.10.0/24
+| Sunucu ağı | 10.1.50.0/24
+| Web sunucusu | 10.1.50.10
+| Aradaki güvenlik duvarı | 10.1.10.1 ve 10.1.50.1
+Kullanıcıyla sunucu arasındaki her paket güvenlik duvarından geçmeli.
+> Ping geçiyor, web geçmiyor. Üç olası sebep say. | Güvenlik duvarında 443 kuralı yoktur. Sunucuda servis çalışmıyordur veya yalnızca kendini dinliyordur. Ya da TCP bağlantısı kurulurken yolda bir şey ters gidiyordur.
+### İlk iki ihtimali elemek
+Sunucunun üzerinde servis kontrol ediliyor:
+$ ss -tln
+$ LISTEN 0 511 0.0.0.0:443
+Bütün adreslerden dinliyor. Güvenlik duvarında 443'e izin veren kural var ve sayacı artıyor. Demek ki istek geçiyor. İki basit sebep elendi.
+### Belirtinin türü
+Servis kapalı olsaydı tarayıcı **hemen** "bağlantı reddedildi" derdi, çünkü sunucu RST gönderirdi. Burada ise bekliyor. Beklemek, bir paketin yolda **sessizce kaybolduğunu** gösterir. Bu ayrım size her zaman yarar.
+Kullanıcı bağlanmayı denerken sunucuda bakalım:
+$ ss -tan | grep 10.1.10.44
+$ SYN-RECV 0 0 10.1.50.10:443 10.1.10.44:51822
+> SYN-RECV ne anlatıyor? | Sunucu SYN'i almış, SYN-ACK göndermiş, ama el sıkışmayı bitiren son ACK'i almamış. Yani gidiş yolu çalışıyor, üçüncü paket kayıp.
+### Güvenlik duvarının kaydı
+$ DROP tcp 10.1.10.44:51822 -> 10.1.50.10:443 out of state
+Duvar ACK paketini "böyle bir bağlantı tanımıyorum" diye atıyor. Oysa SYN'i kendisi geçirmişti. Eksik olan ne? **SYN-ACK'i hiç görmemiş.** O zaman cevap başka bir yoldan dönüyor olmalı.
+### Sunucunun ikinci kartı
+$ ip addr
+$ eth0  10.1.50.10/24
+$ eth1  10.1.10.200/24
+Sunucuya yedekleme için ikinci bir ağ kartı takılmış ve bu kart kullanıcı ağına bağlanmış. Sunucu 10.1.10.44'e cevap verirken yönlendirme tablosuna bakar: "10.1.10.0/24 bana doğrudan bağlı." Cevabı eth1'den, güvenlik duvarına uğramadan gönderir.
+1. SYN: kullanıcı, duvar, sunucu.
+2. SYN-ACK: sunucu, doğrudan kullanıcı. Duvar görmedi.
+3. ACK: kullanıcı, duvar. Duvar yarım kalmış bağlantı görüyor, atıyor.
+Buna **asimetrik yol** denir. Gidiş ve dönüş farklı yollardan geçer. Durum tutmayan bir router için sorun değildir, durum tutan (stateful) güvenlik duvarı için bağlantı eksik kalır.
+> Ping neden çalıştı? | Ping'de iki paket vardır. İstek duvardan geçti, cevap doğrudan döndü. Duvarın görüp eleyeceği üçüncü bir paket yoktu.
+### Çözüm
+Kolay yol duvarda durum denetimini kapatmaktır, ama bu korumayı da kapatır. Doğrusu, sunucunun kullanıcı ağındaki kartını çıkarıp yedekleme için **ayrı bir ağ** kurmaktır. eth1 yeni yedekleme VLAN'ına alındı, sayfa aynı anda açıldı.
+Bu arıza aynı zamanda bir güvenlik açığıydı: sunucuya, güvenlik duvarı hiç görmeden kullanıcı ağından ulaşılabiliyordu.
+! İki ağa birden bağlı bir sunucu görürsen önce şunu sor: dönüş paketi hangi karttan çıkar? Linux'ta cevabı [[ip route get 10.1.10.44]] verir.
+? "Bağlantı reddedildi" ile "zaman aşımı" arasındaki fark ne söyler? | İlkinde karşı taraf cevap vermiştir, servis kapalıdır. İkincisinde paket veya cevabı yolda kaybolmuştur.
+? Asimetrik yol neden router'da değil de güvenlik duvarında sorun çıkarır? | Router her pakete tek tek bakar. Stateful duvar ise bağlantının iki yönünü de görmek ister.
+
+## İnternet var, muhasebe sunucusu yok
+Tek bir kullanıcı arıyor. İnternete giriyor, yazıcıya basıyor, e-posta çalışıyor. Yalnızca muhasebe programı "sunucuya ulaşılamıyor" diyor. Yanındaki arkadaşında program açılıyor.
+### Kapsam ne söylüyor?
+Arkadaşında çalıştığına göre sunucu, yol ve güvenlik duvarı sağlam. Sorun **bu bilgisayara özel**. Kablo da sağlam, çünkü internete çıkıyor.
+> Tek bilgisayarda, tek hedefe ulaşılamıyor. Neyi karşılaştırırsın? | İki bilgisayarın IP, maske, ağ geçidi ve DNS ayarını yan yana koyarsın.
+### Yan yana
+| Ayar | Çalışan | Çalışmayan
+| IP | 10.5.8.33 | 10.5.8.40
+| Maske | 255.255.255.0 | 255.255.0.0
+| Ağ geçidi | 10.5.8.1 | 10.5.8.1
+| DNS | 10.5.20.5 | 8.8.8.8
+Muhasebe sunucusu 10.5.20.7. İki fark var: maske ve DNS. Hangisi suçlu?
+### Maske ne yapar?
+Bilgisayar her hedef için aynı soruyu sorar: "Bu adres benim ağımda mı?"
+- /24 ile: benim ağım 10.5.8.0. Hedef 10.5.20.7 dışarıda. Paketi **ağ geçidine** ver.
+- /16 ile: benim ağım 10.5.0.0. Hedef 10.5.20.7 **içeride**. Doğrudan ulaş, ARP ile MAC adresini sor.
+Çalışmayan bilgisayar, başka bir VLAN'daki sunucuyu yanında sanıyor. ARP sorusu yayındır, VLAN'ın dışına çıkmaz. Kimse cevap vermez.
+> Bunu komutla nasıl kanıtlarsın? | Sunucuya ping at, sonra [[arp -a]] çıktısına bak. 10.5.20.7 için kayıt oluşmamıştır. Ağ geçidini kullansaydı bu adresin ARP tablosunda hiç aranmaması gerekirdi.
+$ ping 10.5.20.7
+$ Reply from 10.5.8.40: Destination host unreachable.
+Cevabı verene dikkat et: **10.5.8.40, yani bilgisayarın kendisi.** Paket dışarı hiç çıkmamış. Uzaktaki bir router söyleseydi onun adresi yazardı.
+### İnternet neden çalışıyor?
+Çünkü internetteki adresler 10.5 ile başlamaz. /16 maskeyle de /24 maskeyle de dışarıda kalırlar ve ağ geçidine gönderilirler. Aynı VLAN'daki yazıcı da iki maskeyle de içeridedir. Yanlış maske yalnızca **aradaki bölgeyi** bozar: 10.5 ile başlayan ama 10.5.8 olmayan adresleri.
+### DNS farkı
+Kullanıcı 8.8.8.8 yazmış. Bu yüzden şirket içi isimler de çözülmüyordu. Program sunucuya IP ile gittiği için belirti buradan değildi, ama düzeltilmezse yarın başka bir arıza olarak geri gelir. Bir bilgisayarda **iki bağımsız hata** olabilir. İlkini bulunca durma.
+### Çözüm ve kök sebep
+Ayar otomatiğe alındı, bilgisayar DHCP'den doğru maskeyi aldı. Neden elle yazılmıştı? Kullanıcı evde sabit IP kullanmış, işe dönünce hatırladığı kadarıyla doldurmuş. Kalıcı önlem: sabit adres gereken cihazlara DHCP'de **rezervasyon** yapmak, kimseye elle adres yazdırmamak.
+### Gizlenen türü
+Bazı router'larda **proxy ARP** açıktır. Router, başka ağdaki adres için sorulan ARP'a "bana gönder" diye cevap verir. Yanlış maske o zaman fark edilmez, her şey çalışır. Router değişince veya proxy ARP kapatılınca yıllardır duran hata bir günde ortaya çıkar.
+! "Destination host unreachable" yazısında önce cevabı veren adrese bak. Kendi adresinse sorun senin ağında, router'ınsa sorun daha ileride.
+? Maske olması gerekenden geniş yazılırsa hangi hedefler kaybolur? | Yanlış maskeye göre içeride görünen, gerçekte başka ağda duran hedefler.
+? Tersi olsaydı, maske dar yazılsaydı ne olurdu? | Aynı ağdaki bazı cihazlar uzakta sanılır, trafik gereksiz yere ağ geçidine gider. Çoğu zaman çalışır ama yavaşlar.
+
+## Yeni VLAN üçüncü katta çalışmıyor
+Güvenlik kameraları için VLAN 40 açıldı. Birinci katta kameralar sorunsuz. Üçüncü kata takılan altı kamera adres alamıyor, hepsi 169.254 ile başlayan adreste kalmış.
+### Yol haritası
+Kameradan DHCP sunucusuna kadar her durağı sırayla dolaşacağız:
+1. Kameranın portu doğru VLAN'da mı?
+2. Kat switch'i kameranın MAC adresini öğrenmiş mi?
+3. Trunk VLAN 40'ı taşıyor mu?
+4. Çekirdekte VLAN 40'ın ağ geçidi var mı?
+5. DHCP isteği sunucuya ulaşıyor mu?
+### Birinci ve ikinci durak
+$ show mac address-table vlan 40
+$  40   021c.4c11.0a01   DYNAMIC   Gi0/5
+$  40   021c.4c11.0a02   DYNAMIC   Gi0/6
+Port doğru VLAN'da, MAC öğrenilmiş. Kablo, PoE ve port ayarı aynı anda temize çıktı. Tek komutla üç şüpheli elendi.
+> Şimdi hangi cihazda hangi komutu çalıştırırsın? | Çekirdek switch'te aynı komutu. Kameraların MAC adresleri orada da görünüyorsa trunk taşıyor demektir. Görünmüyorsa trunk'ta kalıyor.
+### Üçüncü durak
+Çekirdekte üçüncü kat portunda VLAN 40 için hiç kayıt yok.
+$ show interfaces trunk
+$ Port      Vlans allowed on trunk
+$ Gi1/0/3   10,20,30
+Kat switch'inde 40'a izin verilmiş, çekirdek tarafında verilmemiş. Trunk'ın **iki ucu da** izin vermelidir. Listede olmayan VLAN'ın çerçevesi sessizce atılır, hiçbir hata yazılmaz.
+> Düzeltmek için [[switchport trunk allowed vlan 40]] yazılsa ne olur? | Felaket. Bu komut listeyi 40 ile **değiştirir**. 10, 20 ve 30 trunk'tan düşer, bütün kat kopar. Eklemek için add gerekir.
+$ interface g1/0/3
+$ switchport trunk allowed vlan add 40
+### İkinci arıza
+Trunk düzeldi, çekirdekte kameralar görünüyor. Adres hâlâ gelmiyor. Bir kameraya elle 10.40.40.50 verildi, ağ geçidine ping gitti. Demek ki yol sağlam, yalnızca **DHCP** çalışmıyor.
+DHCP isteği yayındır ve VLAN'ın dışına çıkmaz. Sunucu ise VLAN 60'ta. Aradaki router isteği sunucuya taşımalı:
+$ show running-config interface vlan 40
+$ ip address 10.40.40.1 255.255.255.0
+[[ip helper-address]] satırı yok. Peki birinci kat nasıl çalışıyordu? O kameralara kurulum sırasında elle adres verilmiş. "Birinci katta çalışıyor" bilgisi doğruydu ama DHCP'nin çalıştığını göstermiyordu.
+$ interface vlan 40
+$ ip helper-address 10.40.60.10
+### Ne öğrendik?
+- Arıza ikiydi. Birini düzeltince belirti değişmedi ve "bu değilmiş" deyip geri almak kolaydı. Geri alsaydık ikincisini de bulamazdık. Bir düzeltmeyi, belirti sürse bile **kendi başına ölçerek** değerlendir.
+- Çalışan bir örneği referans alırken aynı şekilde kurulduğundan emin ol.
+- VLAN eklemek dört yerde iş demektir: VLAN'ı oluştur, portlara ata, **bütün trunk'lara** ekle, ağ geçidi ve DHCP tarafını aç.
+! add yazmayı unutmak, saha hikâyelerinin en ünlüsüdür. Trunk değiştirmeden önce [[reload in 10]] ile zamanlı geri dönüş kur. Bağlantın koparsa switch on dakika sonra eski ayarıyla açılır. Her şey yolundaysa [[reload cancel]].
+? Elle adres verince çalışan, DHCP ile çalışmayan cihaz neyi gösterir? | Kablo, VLAN ve trunk sağlamdır. DHCP sunucusuna ulaşan yolda, çoğunlukla relay (helper) ayarında sorun vardır.
+? Trunk'ın tek ucunda VLAN'a izin verilmezse switch hata verir mi? | Hayır. Çerçeveler sessizce atılır. İki uçta da listeye bakman gerekir.
+
+## Site taşındı, yarısı eskisini görüyor
+Şirketin web sitesi yeni sunucuya taşındı. DNS kaydı dün akşam değiştirildi. Sabah bazı müşteriler yeni siteyi, bazıları eskisini görüyor. Patron "geri alın" diyor.
+### Kaydı sorgulamak
+Önce kaynağa, yani alan adının **yetkili** sunucusuna sor:
+$ dig @ns1.example.com www.example.com +noall +answer
+$ www.example.com. 86400 IN A 203.0.113.80
+Kayıt doğru, yeni adres 203.0.113.80. Şimdi aynı şeyi genel bir çözümleyiciye sor:
+$ dig @9.9.9.9 www.example.com +noall +answer
+$ www.example.com. 51240 IN A 198.51.100.10
+Eski adres. Ortadaki sayıya bak.
+> 86400 ve 51240 ne demek? | TTL, yani cevabın saniye olarak saklanma süresi. Yetkili sunucu "bunu 24 saat saklayabilirsin" diyor. Çözümleyicinin elindeki eski kopyanın ömrünün bitmesine 51.240 saniye, yaklaşık 14 saat kalmış.
+### Neden yarısı?
+Her çözümleyici kaydı farklı saatte öğrendi, her birinin süresi farklı saatte bitiyor. Değişiklikten hemen önce soran biri 24 saat boyunca eski adresi verir. DNS "yayılmaz", **eski kopyaların süresi dolar.**
+Zincirde birden çok kopya vardır: tarayıcı, işletim sistemi, evdeki modem, operatörün çözümleyicisi. Senin bilgisayarında düzelmesi, herkeste düzeldiği anlamına gelmez.
+> Kaydı şimdi geri alırsan ne olur? | Yeni adresi öğrenmiş olanlar bu kez onu 24 saat saklar. Karışıklık bitmez, ters yönde yeniden başlar.
+### Bugün ne yapılır?
+Kopyaları uzaktan silemezsin. Yapılacak şey, eski adresi **kullanışlı** tutmaktır:
+- Eski sunucu kapatılmaz. Gelen isteği yeni sunucuya aktaran bir vekil (reverse proxy) yapılır.
+- Eski sunucudaki sitede sipariş alınıyorsa kapatılır, iki ayrı veritabanı oluşmasın.
+- TTL'in süresi dolduktan sonra, trafik sayacı sıfıra yaklaşınca kapatılır.
+### Doğru taşıma takvimi
+| Zaman | İş
+| 2 gün önce | TTL 86400'den 300'e düşürülür
+| 1 gün bekle | Eski TTL'li kopyaların hepsi ölür
+| Taşıma günü | Kayıt değiştirilir. En kötü durumda 5 dakika karışıklık olur
+| 2 gün sonra | Sorun yoksa TTL yeniden yükseltilir, eski sunucu kapatılır
+TTL'i kayıtla **aynı anda** düşürmek işe yaramaz. Kopyalar eski kaydı eski TTL ile öğrenmiştir, yeni TTL'den haberleri olmaz.
+### Olmayan kaydın da kopyası tutulur
+Yeni bir alt alan adı açtın, denedin, "bulunamadı" dedi. Kaydı ekledin, hâlâ bulunamıyor. Çünkü "böyle bir isim yok" cevabı da saklanır. Buna **negatif önbellek** denir, süresi alan adının SOA kaydından gelir. Kural: kaydı eklemeden önce sorgulama.
+### Bir kişi hâlâ eskisini görüyor
+İki gün geçti, tek bir çalışan eski siteye gidiyor. Çözümleyici doğru cevap veriyor, bilgisayar yanlış yere gidiyor. Bilgisayardaki **hosts** dosyası DNS'ten önce okunur. Sunucu testinde oraya bir satır eklenmiş ve unutulmuş.
+$ 198.51.100.10  www.example.com
+! Bir taşıma planı görürsen ilk sorun şu olsun: TTL ne zaman düşürüldü? Cevap yoksa taşımayı bir gün ertelemek, bir gün boyunca şikâyet dinlemekten ucuzdur.
+? DNS değişikliği neden herkese aynı anda ulaşmaz? | Her çözümleyici eski cevabı kendi öğrendiği andan itibaren TTL süresi kadar saklar.
+? TTL ne zaman düşürülmelidir? | Taşımadan en az eski TTL süresi kadar önce.
+
+## Fiber abonede ışık var, internet yok
+Eve fiber gelmiş bir abone arıyor. Dün modemi fabrika ayarına döndürmüş, o günden beri internet yok. Cihazda PON ışığı sabit yanıyor, LOS sönük, internet ışığı kırmızı.
+### Işıkların dili
+| Işık | Durum | Anlamı
+| LOS | Kırmızı yanıyor | Optik sinyal yok. Fiber kopuk, bükük veya takılı değil
+| PON | Yanıp sönüyor | Sinyal var, santraldeki cihaza kayıt sürüyor
+| PON | Sabit | Kayıt tamam, optik taraf çalışıyor
+| İnternet | Kırmızı | Oturum açılamıyor
+> Sahaya çıkıp fiber ölçmek gerekir mi? | Şimdilik hayır. PON sabit yanıyorsa cihaz santralle konuşuyor. Sorun daha üst katmanda aranmalı.
+### Optiği yine de sayıyla doğrula
+Cihazın arayüzünde alınan optik güç −19,5 dBm yazıyor. Yaygın GPON alıcılarında (B+ sınıfı) alt sınır **−27 dBm**, üst sınır −8 dBm civarındadır. −19,5 rahat bir değerdir.
+| Alınan güç | Yorum
+| −8 ile −25 dBm | İyi
+| −25 ile −27 dBm | Sınırda. Hava değişince kopabilir
+| −27'den düşük | Yetersiz. Bükülme, kirli konnektör veya fazla ayırıcı kaybı
+| −8'den yüksek | Alıcı doyabilir, zayıflatıcı gerekir
+Sayılar negatiftir: −30, −20'den **daha zayıftır**.
+### Oturum neden açılmıyor?
+Bu hatta internet **PPPoE** ile açılıyor. Oturum dört adımla başlar:
+1. **PADI:** Modem "sunucu var mı?" diye yayın yapar.
+2. **PADO:** Sunucu "ben varım" der.
+3. **PADR:** Modem oturum ister.
+4. **PADS:** Sunucu oturum numarası verir. Ardından kullanıcı adı ve parola denetlenir.
+Modemin kaydı:
+$ PPPoE: sending PADI
+$ PPPoE: sending PADI
+$ PPPoE: timeout waiting for PADO
+> Kullanıcı adı mı yanlış? | Hayır. Kullanıcı adına daha sıra gelmedi. PADI'ye hiç cevap yok, istek sunucuya ulaşmıyor. Parola hatası olsaydı PADO ve PADS görünür, sonra kimlik doğrulama hatası yazardı.
+### İstek nerede kayboluyor?
+Operatör, internet, televizyon ve telefon trafiğini aynı fiberde ayrı **VLAN**'larla taşır. Modem, internet trafiğine doğru VLAN etiketini takmazsa santral çerçeveyi tanımaz ve atar. Fabrika ayarına dönünce bu numara silinmiş.
+Arayüzde WAN bağlantısının VLAN alanı boş. Operatörün verdiği numara yazıldı, kaydedildi:
+$ PPPoE: sending PADI
+$ PPPoE: received PADO
+$ PPPoE: session established
+$ PPP: authentication failed
+Şimdi yeni bir hata var ve bu **iyi haber**. Bir katman yukarı çıktık. Fabrika ayarı kullanıcı adını da silmişti. Bilgiler girildi, internet ışığı yeşile döndü.
+### Belirtiden katmana
+| Gördüğün | Bakacağın yer
+| LOS kırmızı | Fiber, konnektör, ek
+| PON yanıp sönüyor | Kayıt: seri numarası, optik güç
+| PADI var, PADO yok | VLAN numarası, santral tarafı
+| Kimlik doğrulama hatası | Kullanıcı adı, parola, hesap durumu
+| Oturum var, site açılmıyor | DNS, MTU (PPPoE'de 1492)
+Tabloyu yukarıdan aşağı okuduğunda OSI modelini görürsün: fiziksel, veri bağlantısı, oturum, uygulama. Katmanlar ezber için değil, **nerede duracağını bilmek** için vardır.
+! Fiber ucuna gözünle bakma. Işık görünmezdir ama göze zarar verebilir. Konnektörü takmadan önce temizle, kirli uç birkaç dB kayıp yazdırır.
+? PADI gönderiliyor, PADO gelmiyorsa parola denenmiş midir? | Hayır. Parola, oturum kurulduktan sonra sorulur. Sorun daha alttadır.
+? −26 dBm ölçtün, internet çalışıyor. Ne yaparsın? | Sınıra çok yakın. Konnektörü temizler, bükülmeleri kontrol eder ve yeniden ölçersin.
+
+# proje | Ofis ağı projesi
+
+## 1. İhtiyacı çıkarmak
+Bu modülde tek bir iş yapacağız: üç katlı bir ofisin ağını sıfırdan kurmak. Beş ders boyunca aynı şirketle çalışacaksın. Her dersin sonunda elinde, bir müşteriye verebileceğin bir belge parçası olacak.
+### Şirket
+84 kişi çalışıyor. Birinci katta karşılama ve satış, ikinci katta yazılım ve destek, üçüncü katta yönetim ve muhasebe var. Şu anki ağ bir ev modemi ve masa altlarında dolaşan küçük switch'ler. Yeni binaya taşınılacak, bina boş.
+### Önce sormak
+Müşteri "hızlı internet istiyoruz" der. Bu bir ihtiyaç değil, bir dilektir. İhtiyacı sorular çıkarır:
+| Soru | Aldığımız cevap | Ağa etkisi
+| Ağ bir saat durursa ne olur? | Destek ekibi çalışamaz, para kaybederiz | Yedekli çekirdek ve ikinci hat
+| Telefonlar nasıl? | IP telefon olacak | PoE, ses VLAN'ı, öncelik
+| Misafir geliyor mu? | Her gün 20 – 30 kişi | Ayrı misafir ağı
+| Kamera ve kartlı kapı? | 12 kamera, 4 kapı | PoE, ayrı VLAN
+| Üç yıl sonra kaç kişisiniz? | 110 olabiliriz | Büyüme payı
+| Dosyalar nerede? | Bir kısmı içerideki sunucuda | Sunucu VLAN'ı
+> Listede hangi soru en çok para belirler? | İlki. "Bir saat durursa ne olur?" cevabı, tek cihaz mı yoksa her şeyden iki tane mi alınacağını belirler.
+### Sayım
+Port hesabı tahminle değil sayımla yapılır. IP telefonun arkasında bilgisayar için ikinci bir port vardır, bu yüzden masa başına **tek kablo** yeter.
+| Ne | 1. kat | 2. kat | 3. kat | Toplam
+| Masa | 20 | 36 | 28 | 84
+| Access point | 3 | 3 | 3 | 9
+| Kamera | 6 | 3 | 3 | 12
+| Yazıcı | 2 | 2 | 2 | 6
+| Kartlı kapı | 2 | 1 | 1 | 4
+| **Toplam port** | 33 | 45 | 37 | 115
+### İnternet hattı
+Çalışanların yarısının aynı anda ortalama 4 Mbps kullandığını varsayalım:
+= 84 × 0,5 × 4 Mbps = 168 Mbps
+Görüntülü toplantılar **yukarı yönü** de doldurur, bu yüzden simetrik hat istenir. 300 Mbps simetrik fiber ana hat olur. Yedek olarak başka operatörden, başka güzergâhtan gelen daha ucuz bir hat alınır. İki hat aynı kanaldan geçiyorsa bir kazma ikisini de koparır.
+Ses az yer kaplar. Bir görüşme yaklaşık 100 kbps'tir, 20 eşzamanlı görüşme 2 Mbps eder. Sesin derdi hız değil, gecikme ve kayıptır.
+### Başarının tanımı
+Proje bitince neyin "tamam" sayılacağını şimdi yaz:
+- Çekirdek cihazlardan biri kapanınca kesinti 5 saniyeyi geçmez.
+- Ana internet hattı kopunca bir dakika içinde yedekten çıkılır.
+- Misafir, şirket içindeki hiçbir adrese ulaşamaz.
+- Her odada Wi-Fi sinyali −67 dBm veya daha güçlüdür.
+Bu dört cümle son derste test listesine dönüşecek. Ölçülemeyen hedef, teslim günü tartışma çıkarır.
+! Keşfe gittiğinde tavan arasına, elektrik panosuna ve kabin konacak odaya da bak. Kabin odasında su borusu, klima veya boş priz durumu, planı masadaki her çizimden çok değiştirir.
+? IP telefon kullanılan masaya neden tek kablo yeter? | Telefonun içinde küçük bir switch vardır. Bilgisayar telefona, telefon duvara bağlanır.
+? İki internet hattı aynı kanaldan gelirse ne kaybedersin? | Yedekliliği. Tek bir kazı ikisini birden koparır.
+
+## 2. Kablo, kabin ve cihaz seçimi
+İhtiyaç elde. Şimdi 115 portu taşıyacak cihazları ve kabloları seçeceğiz. Kural: hesabı önce yap, kataloğa sonra bak.
+### Kabin yeri
+Bakır kabloda duvardaki priz ile kabin arası en çok **90 metre** olabilir. Patch kablolarla birlikte toplam 100 metre. Katlar 40 × 25 metre, kabin ortaya yakın konursa en uzak kablo yaklaşık 50 metredir. Her kata bir kabin, birinci kattakine ayrıca çekirdek cihazlar ve sunucu.
+Masalara **Cat6A** çekilir. Bugün 1 Gbps yeter, ama duvarın içindeki kablo 15 yıl kalır. Access point'lere **ikişer** kablo çekilir. İkinci kablo bugün boş durur, yeni nesil cihaz geldiğinde tavanı yeniden açtırmaz.
+Katlar arası fiberdir. Her kattan çekirdeğe **iki ayrı** hat, mümkünse binanın iki farklı şaftından.
+### Port sayısı
+%20 büyüme payı ekle:
+| Kat | Bugün | %20 payla | Switch
+| 1 | 33 | 40 | 1 × 48 port
+| 2 | 45 | 54 | 1 × 48 + 1 × 24 port
+| 3 | 37 | 45 | 1 × 48 port
+> İkinci katta 45 port var, 48'lik switch yetmez mi? | Bugün yeter, ama üç boş port kalır. İlk büyümede yeniden cihaz almak, kabin düzeltmek ve kesinti yapmak gerekir. Ayrıca iki switch olunca biri bozulduğunda bütün kat susmaz.
+### PoE bütçesi
+Port sayısı tutan bir switch, gücü yetmediği için cihazların yarısını açmayabilir. İkinci katı hesaplayalım:
+| Cihaz | Adet | Birim | Toplam
+| Telefon | 36 | 7 W | 252 W
+| Access point | 3 | 20 W | 60 W
+| Kamera | 3 | 9 W | 27 W
+| Kapı | 1 | 8 W | 8 W
+= 252 + 60 + 27 + 8 = 347 W
+= 347 × 1,25 = 434 W (pay dahil)
+İki switch'in toplam PoE bütçesi en az 434 W olmalı. Tek switch'e bakıp "370 W yazıyor, yeter" demek, ilk büyümede telefonların kapanması demektir.
+### Çekirdek
+Katlardan gelen dört switch, iki çekirdek switch'e bağlanır. Her kat switch'inden ikisine de birer 10 Gbps fiber gider. Çekirdek switch'ler **3. katman** işi yapar: VLAN'lar arası geçiş ve ağ geçidi buradadır.
+> Neden iki çekirdek? | İlk derste "bir saat durursa para kaybederiz" cevabını aldık. Tek çekirdek, bütün binanın tek arıza noktası olurdu.
+### Malzeme listesi
+| Parça | Adet
+| 48 port PoE switch | 3
+| 24 port PoE switch | 1
+| 3. katman çekirdek switch | 2
+| Güvenlik duvarı | 2
+| Access point | 9
+| 10 Gbps fiber modül | 20
+| Kabin ve kesintisiz güç kaynağı | 3
+Fiber modülün sayısı nereden geldi? Dört kat switch'i, her birinden iki hat: sekiz hat. Her hattın iki ucu: on altı modül. İki çekirdek switch de birbirine iki hatla bağlanır, dört modül de oradan gelir. Bunu unutan çok olur, cihazlar gelir ama bağlanacak modül yoktur.
+### Kesintisiz güç
+IP telefon ve kapı PoE'den beslenir. Elektrik gidince switch kapanırsa telefonlar ve kapılar da kapanır. Kapıların elektriksiz kaldığında **açık mı kilitli mi** kalacağı bir can güvenliği konusudur, yangın yönetmeliğine göre belirlenir ve ağcının tek başına vereceği bir karar değildir.
+! Kabine giden her kablonun iki ucunu da çekerken etiketle. "Sonra etiketleriz" denilen 115 kablo, tek tek test cihazıyla aranır.
+? Dört switch, her biri iki fiberle çekirdeğe bağlıysa kaç fiber modül gerekir? | On altı. Sekiz hat, her hatta iki uç.
+? PoE bütçesine neden %25 pay eklenir? | Yeni cihazlar, soğuk havada daha çok çeken kameralar ve açılıştaki yüksek tüketim için.
+
+## 3. VLAN ve adres planı
+Cihazlar seçildi. Şimdi kim kiminle konuşabilir, hangi adresi alır, bunu kâğıda dökeceğiz. Bu ders bittiğinde ağın haritası tamam olacak.
+### Neye göre bölünür?
+Yeni başlayanlar VLAN'ı **kata göre** böler: birinci kat VLAN 1, ikinci kat VLAN 2. Oysa VLAN'ın asıl faydası güvenliktir. Muhasebecinin bilgisayarıyla koridordaki kamera aynı katta diye aynı ağda olmamalı. Bu yüzden **işleve göre** böleceğiz.
+| VLAN | Ad | Ağ | Kullanılabilir
+| 10 | Personel | 10.40.10.0/23 | 510
+| 20 | Telefon | 10.40.20.0/24 | 254
+| 30 | Misafir | 10.40.30.0/23 | 510
+| 40 | Kamera ve kapı | 10.40.40.0/24 | 254
+| 50 | Yazıcı | 10.40.50.0/24 | 254
+| 60 | Sunucu | 10.40.60.0/24 | 254
+| 99 | Yönetim | 10.40.99.0/24 | 254
+VLAN numarası üçüncü oktette görünüyor. 10.40.40.17 gören biri, tabloya bakmadan "kamera" der.
+> 84 kişi için personel ağı neden /23? | Her dizüstü hem kabloyla hem Wi-Fi ile bağlanır, iki adres alır. 84 kişi 168 adres eder. 110 kişiye çıkınca 220. /24'ün 254 adresi sınıra dayanır.
+### /23 nerede başlar?
+/23 iki tane /24 büyüklüğündedir ve üçüncü okteti **çift** olan yerde başlar. 10.40.10.0/23, 10.40.10.0'dan 10.40.11.255'e kadardır. Bu yüzden 11'i başka bir ağa veremezsin. 10.40.30.0/23 de 31'i kapsar. Planda 11 ve 31 bilerek boş bırakıldı. Misafir ağına çalışanların kişisel telefon, saat ve tabletleri de bağlanacağı için /24 dar gelirdi.
+### Her ağın içi
+| Aralık | Kullanım
+| .1 | Sanal ağ geçidi
+| .2 ve .3 | İki çekirdek switch'in kendi adresi
+| .4 – .20 | Sabit adresli cihazlar
+| .21 ve sonrası | DHCP havuzu
+### DHCP süreleri
+Kira süresi, cihazın ne kadar kaldığına göre seçilir:
+- **Personel:** 8 saat. Bir iş günü.
+- **Misafir:** 2 saat. Günde 30 kişi gelir geçer, adresler çabuk boşalsın.
+- **Telefon, kamera:** 8 gün. Yerinden oynamaz.
+- **Yazıcı, sunucu:** Rezervasyon veya sabit adres.
+### Kim kime ulaşabilir?
+Önce cümleyle yaz, kurala sonra çevir:
+| Kimden | Kime | İzin
+| Personel | Sunucu, yazıcı, internet | Evet
+| Telefon | Yalnızca santral sunucusu | Evet
+| Misafir | Yalnızca internet | Evet
+| Misafir | Şirket içi her yer | **Hayır**
+| Kamera | Yalnızca kayıt sunucusu | Evet
+| Kamera | İnternet | **Hayır**
+| Yönetim ağına | Yalnızca BT ekibi | Evet
+> Kameranın internete çıkması neden engellenir? | Kameralar nadiren güncellenir ve ele geçirilmesi kolay cihazlardır. İnternete çıkamayan kamera dışarıya görüntü sızdıramaz, saldırıda da kullanılamaz.
+### Çakışma denetimi
+Personel evden VPN ile bağlanacak. Ev modemlerinin çoğu 192.168.0.0/24 veya 192.168.1.0/24 dağıtır. Şirket ağı da bunlardan biri olsaydı evdeki bilgisayar "bu adres zaten yanımda" der, paketi tünele sokmazdı. 10.40.0.0 seçmemizin bir sebebi de budur.
+### Tek satırda şirket
+Bütün ağlar 10.40.0.0/16 içinde. İleride ikinci şube açılırsa ona 10.41.0.0/16 verilir. İki şube birbirini tek satırlık birer rotayla bilir:
+$ ip route 10.41.0.0 255.255.0.0 10.40.99.254
+! Planı bir kişinin bilgisayarındaki dosyada tutma. Ortak bir yerde dursun, üzerinde son değiştirenin adı ve tarihi olsun. İki farklı sürümü olan plan, plansızlıktan daha tehlikelidir.
+? VLAN'ı kata göre bölmenin sakıncası nedir? | Aynı kattaki farklı güven düzeyindeki cihazlar aynı ağa düşer, aralarına kural koyamazsın.
+? 10.40.30.0/23 kullanılırken 10.40.31.0/24 başka işe verilebilir mi? | Hayır, 10.40.31.0 – 10.40.31.255 zaten /23'ün ikinci yarısıdır.
+
+## 4. Cihazları yapılandırmak
+Kâğıttaki plan komuta dönüşüyor. Sıra önemlidir: önce çekirdek, sonra katlar, en son kullanıcı portları. Komutlar yaygın kurumsal switch'lerin diline göre yazıldı, başka üreticide sözcükler değişir, mantık aynı kalır.
+### Çekirdek: VLAN ve ağ geçidi
+Birinci çekirdek switch:
+$ vlan 10
+$  name PERSONEL
+$ vlan 30
+$  name MISAFIR
+$ interface vlan 10
+$  ip address 10.40.10.2 255.255.254.0
+$  vrrp 10 ip 10.40.10.1
+$  vrrp 10 priority 110
+$  ip helper-address 10.40.60.10
+İkinci çekirdekte adres 10.40.10.3 olur, priority satırı yazılmaz (varsayılan 100). Kullanıcılar ağ geçidi olarak yalnızca **10.40.10.1**'i bilir. Birinci switch kapanırsa ikinci bu adresi üstlenir.
+> Neden iki cihazın kendi adresi de var? | VRRP mesajlarını kendi adresleriyle gönderirler. Yönetim ve arıza ararken de hangi cihazla konuştuğunu bilmen gerekir.
+### STP kökü
+Kök seçimi şansa bırakılırsa en eski ve en zayıf switch kök olabilir. Ağ geçidinin etkin olduğu cihaz kök yapılır:
+$ spanning-tree vlan 10,20,30,40,50,60,99 root primary
+İkinci çekirdeğe [[root secondary]]. Kök ile etkin ağ geçidi **aynı cihaz** olmazsa trafik iki çekirdek arasında gereksiz gidip gelir.
+### Kat switch'i: yukarı hat
+$ interface range te1/0/1-2
+$  switchport mode trunk
+$  switchport trunk native vlan 999
+$  switchport trunk allowed vlan 10,20,30,40,50,99
+Sunucu VLAN'ı (60) listede yok, çünkü katlarda sunucu yok. Trunk'a yalnızca **gereken** VLAN girer. Native VLAN olarak hiçbir yerde kullanılmayan 999 seçildi.
+### Kat switch'i: masa portu
+$ interface range g1/0/1-36
+$  switchport mode access
+$  switchport access vlan 10
+$  switchport voice vlan 20
+$  spanning-tree portfast
+$  spanning-tree bpduguard enable
+Bilgisayar 10, telefon 20 numaralı VLAN'da. Biri bu porta kendi switch'ini takarsa BPDU Guard portu kapatır.
+### DHCP koruması
+$ interface range te1/0/1-2
+$  ip dhcp snooping trust
+$ exit
+$ ip dhcp snooping vlan 10,20,30,40
+$ ip dhcp snooping
+### Misafir kuralı
+$ ip access-list extended MISAFIR
+$  permit udp any any eq 67
+$  deny ip any 10.0.0.0 0.255.255.255
+$  deny ip any 172.16.0.0 0.15.255.255
+$  deny ip any 192.168.0.0 0.0.255.255
+$  permit ip any any
+$ interface vlan 30
+$  ip access-group MISAFIR in
+> İlk satır olmasaydı ne olurdu? | Misafir ilk adresini yine alırdı, çünkü o istek yayındır. Ama kira yenileme isteği doğrudan 10.40.60.10'a gider ve ikinci satırda engellenirdi. Bağlantı bir süre sonra kopar, sebebi zor bulunurdu.
+Misafire DNS olarak dışarıdaki bir sunucu verilir. İçerideki DNS verilseydi ikinci satır onu da keserdi.
+### Kamera kuralı
+Kayıt ve kapı denetim sunucusu 10.40.60.20:
+$ ip access-list extended KAMERA
+$  permit udp any any eq 67
+$  permit ip any host 10.40.60.20
+$  deny ip any any log
+Son satır zaten gizli olarak vardır. Açıkça yazmanın sebebi **log**: bir kamera dışarı çıkmaya çalışırsa kaydı düşer.
+### Yönetim
+$ no ip http server
+$ line vty 0 15
+$  transport input ssh
+$  access-class YONETIM in
+Telnet ve şifresiz web kapalı. SSH'a yalnızca yönetim ağından girilir. Kullanılmayan portlar kapatılır ve 999'a alınır.
+! Her cihazda bir ayar değiştirdiğinde önce [[show]] ile gözünle gör, sonra bir sonrakine geç. Altı cihaza aynı anda yapıştırılan yanlış satır, altı cihazda birden aranır.
+? STP kökü ile etkin VRRP cihazı neden aynı olmalı? | Trafik zaten ağ geçidine gidecek. Kök başka cihazsa yol uzar, iki çekirdek arasındaki hat gereksiz dolar.
+? Trunk'ta neden bütün VLAN'lara izin verilmez? | Gereksiz yayın trafiği taşınır ve bir kattaki sorun başka katlara yayılır. Güvenlik için de yüzey küçülür.
+
+## 5. Test, teslim ve ilk ay
+Işıkların yanması projenin bittiğini göstermez. İlk derste yazdığımız dört hedefi şimdi ölçeceğiz. Testi taşınmadan **önce** yaparsın, çünkü çalışanlar geldikten sonra hiçbir cihazı rahatça kapatamazsın.
+### Kablo testi
+115 kablonun her biri test cihazından geçirilir ve sonuçlar saklanır. "Hepsi çalışıyor" yetmez. Çiftleri ayrılmış bir kablo bağlantı kurar, ama 1 Gbps yerine 100 Mbps'e düşer. Kaydı elinde olan ekip, altı ay sonra "bu kablo baştan mı bozuktu?" sorusuna cevap verebilir.
+### Erişim testi
+İzin tablosundaki her satır iki yönlü denenir. **Olmaması gerekeni** denemek, olması gerekeni denemek kadar önemlidir.
+| Deney | Beklenen
+| Personelden dosya sunucusuna | Açılır
+| Misafirden 10.40.60.10'a ping | Cevap gelmez
+| Misafirden internete | Açılır
+| Kameradan internete | Cevap gelmez, kayıt düşer
+| Personelden switch'e SSH | Reddedilir
+> Misafir testini neden kendi bilgisayarınla değil, misafir Wi-Fi'ına bağlı bir cihazla yaparsın? | Kuralı gerçek yolundan sınamak için. Yönetim ağındaki bilgisayarın o kurala hiç uğramaz.
+### Yedeklilik testi
+Sürekli ping açıkken tek tek arıza yarat:
+$ ping -i 0.2 10.40.10.1
+1. Bir katın yukarı hatlarından birini çek. Birkaç kayıp paket görmelisin.
+2. Birinci çekirdeği **elektriğinden** kapat. Hedef: 5 saniyeden kısa.
+3. Birinciyi yeniden aç. Dönüşte de kesinti ölç.
+4. Ana internet hattını çek. Hedef: bir dakikadan kısa.
+Saniyede beş ping gidiyor. 17 kayıp gördüysen:
+= 17 × 0,2 = 3,4 saniye kesinti
+Üçüncü adım çoğunlukla atlanır, oysa sorun orada çıkar. Çekirdek açılır, ağ geçidini hemen üstlenir, ama yukarı hattı henüz hazır değildir. Trafik kısa süre boşluğa gider. Çözüm, üstlenmeyi geciktirmektir:
+$ vrrp 10 preempt delay minimum 60
+### Wi-Fi ölçümü
+Her odada telefonla değil, ölçüm uygulamasıyla dolaş. Hedef −67 dBm'di. Toplantı odası kapısı **kapalıyken** ölç, çünkü toplantı kapı kapalıyken yapılır.
+### Teslim dosyası
+- Kat planı üzerinde priz ve kablo numaraları
+- Fiziksel bağlantı çizimi ve mantıksal (VLAN) çizim
+- Adres planı ve izin tablosu
+- Her cihazın seri numarası, garanti bitişi, yapılandırma yedeği
+- Test sonuçları
+- Arıza olunca aranacak kişiler ve operatör abone numaraları
+Parolalar bu dosyaya yazılmaz. Parola kasasında durur, dosyada yalnızca kasanın yeri yazar.
+> Dosyanın işe yaradığını nasıl anlarsın? | Projede olmayan birine ver ve bir soru sor: "3. katta 12 numaralı priz hangi porta gidiyor?" İki dakikada bulabiliyorsa dosya iyidir.
+### İlk ay
+Yeni ağ ilk ayında kendini tanıtır. İzlemeye şunları al: yukarı hat kullanımı, port hataları, alınan optik güç, PoE tüketimi, DHCP havuz doluluğu. Bir ayın sonunda **normalin ne olduğunu** bilirsin. Alarm sınırları o zaman konur. Normali bilmeden konan sınır ya hiç çalmaz ya da herkes onu susturur.
+### Projeye geri bak
+İhtiyaç, sayım, cihaz, adres, kural, ayar, test, belge. Ağ mühendisliği işinin çoğu bu sırayı bozmamaktır. Komutlar üreticiye göre değişir, sıra değişmez.
+! Teslimden önce çalışan bütün cihazların yapılandırmasını dışarı al ve birini **boş bir cihaza geri yükle**. Hiç denenmemiş yedek, yedek sayılmaz.
+? Saniyede 5 ping giderken 20 paket kaybolduysa kesinti kaç saniyedir? | 4 saniye. 20 × 0,2 = 4.
+? Yedeklilik testinde kapatılan cihazı geri açmak neden ayrıca ölçülür? | Cihaz, yukarı hattı hazır olmadan ağ geçidini üstlenirse dönüşte ikinci bir kesinti olur.
 `;
 
 /* Soru, doğru cevap, yanlışlar, açıklama */
@@ -3279,5 +3767,88 @@ hizmet: [
 ["Tek kullanıcıda sorun var, yanındakiler çalışıyor. Önce nereye bakarsın?", "O kullanıcının kablosuna, portuna ve IP ayarına", ["Çekirdek switch’in işlemci ve bellek kullanımına", "Operatör hattına", "Bütün ağın DNS sunucusuna"], "Sorunun kapsamı yeri gösterir. Tek kişiyse sebep ona özeldir."],
 ["Ağa birinin getirdiği ev modemi takılınca kullanıcılar yanlış IP almaya başladı. Switch’te bunu ne engeller?", "DHCP snooping", ["PortFast", "LACP", "Native VLAN"], "DHCP yanıtına yalnızca güvenilir portlardan izin verir."],
 ["Arıza giderirken neden her seferinde tek şey değiştirilir?", "Neyin düzelttiğini bilmek için", ["Cihaz üst üste ayarda kilitlenmesin diye", "Lisans gerektiği için", "Daha hızlı olduğu için"], "Birkaç şeyi birden değiştirirsen sebebi bulamazsın ve arıza geri gelebilir."]
+],
+vaka: [
+["Bir şirket ağında bilgisayar 192.168.1.37 almış, oysa ağ 10.20.0.0/24. En olası sebep nedir?", "Ağda ikinci bir DHCP sunucusu var", ["Ağ kablosu kopmuş, hiç cevap gelmemiş", "DNS kaydı eskimiş", "Kiranın süresi henüz dolmamış"], "Adres almış ama yanlış yerden almış. Cevap gelmeseydi 169.254 ile başlayan bir adres görürdün."],
+["169.254.12.8 adresi ne anlatır?", "DHCP sunucusundan cevap gelmediğini", ["DNS sunucusunun değiştiğini", "Sahte bir DHCP sunucusundan adres alındığını", "Ağ geçidinin yedeğe geçtiğini"], "İşletim sistemi cevap alamayınca kendine bu aralıktan adres verir."],
+["Tarayıcı hemen “bağlantı reddedildi” diyor. Bu neyi gösterir?", "Sunucuya ulaşıldı, o portta dinleyen yok", ["Paket yolda sessizce kayboluyor ve cevap beklenirken süre doluyor", "DNS çözülemiyor", "Ağ geçidi yanlış"], "Ret cevabı (RST) karşı taraftan gelir. Yolda kaybolan paket ise zaman aşımı üretir."],
+["Sunucuda bağlantı SYN-RECV durumunda kalıyor. Hangi paket eksik?", "İstemcinin son ACK’i", ["İstemcinin ilk SYN’i", "Sunucunun DNS cevabı", "Ağ geçidinin ARP cevabı"], "Sunucu SYN’i almış, SYN-ACK göndermiş, el sıkışmayı bitiren ACK’i bekliyor."],
+["Dönüş trafiği güvenlik duvarını atlıyor. Stateful duvar ne yapar?", "Yarım gördüğü bağlantının paketlerini atar", ["Bağlantıyı kendisi tamamlar ve iki tarafa da bildirir", "Bütün trafiği geçirir", "Adresi NAT ile değiştirir"], "SYN-ACK’i görmediği için bağlantı onun gözünde hiç kurulmamıştır."],
+["10.5.8.40 adresli bilgisayarın maskesi yanlışlıkla /16 yazılmış. Hangi hedefe ulaşamaz?", "10.5.20.7", ["10.5.8.33", "8.8.8.8", "Aynı VLAN’daki yazıcıya"], "/16 maskeye göre 10.5.20.7 içeride görünür. Ağ geçidine vermek yerine ARP ile arar ve bulamaz."],
+["“Destination host unreachable” cevabı bilgisayarın kendi adresinden geliyor. Ne anlarsın?", "Paket yerel ağdan hiç çıkamamış", ["Uzaktaki sunucu kapatılmış", "Yoldaki üçüncü router paketi atmış", "Hedefteki güvenlik duvarı reddetmiş"], "Cevabı bilgisayarın kendisi üretmiştir. Hedefin MAC adresini öğrenememiştir."],
+["Trunk’ta 10, 20 ve 30 varken “switchport trunk allowed vlan 40” yazıldı. Sonuç nedir?", "Yalnızca 40 kalır, diğerleri kesilir", ["40 listeye eklenir, 10, 20 ve 30 olduğu gibi taşınmaya devam eder", "Komut hata verir", "Port access moduna geçer"], "Komut listeyi değiştirir. Eklemek için add sözcüğü gerekir."],
+["Elle adres verilince çalışan kamera DHCP ile adres alamıyor. Sunucu başka VLAN’da. Önce neye bakarsın?", "Ağ geçidindeki DHCP relay ayarına", ["Kameranın kablosuna ve PoE gücüne", "Trunk’ın hızına", "DNS sunucusunun kaydına"], "Elle adresle çalışması kabloyu, VLAN’ı ve trunk’ı temize çıkarır. DHCP yayını VLAN dışına relay ile taşınır."],
+["Modem PADI gönderiyor, PADO gelmiyor. Hangi ihtimal elenir?", "Parolanın yanlış olması", ["VLAN numarasının yanlış olması", "Santral tarafında sorun olması", "Çerçevenin yolda atılması"], "Parola, oturum kurulduktan sonra denetlenir. İstek daha sunucuya ulaşmamış."],
+["DNS kaydının TTL’i 86400. Taşımadan ne kadar önce düşürülmelidir?", "En az 24 saat", ["En az 5 dakika", "Kayıtla aynı anda", "Taşımadan 24 saat sonra"], "86400 saniye 24 saattir. Eski kopyaların hepsinin süresi dolmuş olmalı."]
+],
+proje: [
+["84 kişinin yarısı aynı anda ortalama 4 Mbps kullanıyor. Gereken hat hızı nedir?", "168 Mbps", ["336 Mbps", "42 Mbps", "84 Mbps"], "84 × 0,5 × 4 = 168 Mbps."],
+["36 telefon (7 W), 3 access point (20 W) ve 3 kamera (9 W) için PoE toplamı kaçtır?", "339 W", ["252 W", "312 W", "424 W"], "36 × 7 = 252, 3 × 20 = 60, 3 × 9 = 27. Toplam 339 W."],
+["Bakırda priz ile kabin arasındaki sabit kablo en çok kaç metre olabilir?", "90 m", ["100 m", "55 m", "150 m"], "Toplam sınır 100 metredir, 10 metresi iki uçtaki patch kablolara ayrılır."],
+["IP telefon kullanılan masaya bilgisayar için neden ikinci kablo gerekmez?", "Telefonun içinde küçük bir switch vardır", ["Bilgisayar her zaman Wi-Fi’dan bağlanmak zorundadır", "PoE veriyi de çoğaltır", "Telefon kendi verisini hiç göndermez"], "Bilgisayar telefona, telefon duvara bağlanır. İkisi ayrı VLAN’da taşınır."],
+["10.40.10.0/23 ağının son adresi hangisidir?", "10.40.11.255", ["10.40.10.255", "10.40.12.255", "10.40.13.255"], "/23 iki tane /24 kapsar: 10 ve 11."],
+["Kameraların VLAN’ı neden personelden ayrılır?", "Ele geçirilen kamera diğer cihazlara ulaşamasın", ["Kameralar yalnızca VLAN 40 numarasıyla çalışabildiği için", "PoE yalnızca ayrı VLAN’da çalışır", "Görüntü daha net olsun"], "VLAN numarası serbesttir. Amaç, zayıf cihazları ayırıp aralarına kural koymaktır."],
+["VRRP’de kullanıcılara ağ geçidi olarak hangi adres verilir?", "Sanal adres", ["Birinci switch’in kendi adresi", "İkinci switch’in kendi adresi", "STP kökünün MAC adresi"], "Sanal adresi o an etkin olan cihaz üstlenir. Cihaz kapanınca kullanıcı ayarı değişmez."],
+["Masa portunda BPDU Guard ne işe yarar?", "Porta switch takılırsa portu kapatır", ["Porta takılan telefona ek güç verir", "Trunk’ı kendiliğinden kurar", "Yanlış DHCP cevaplarını tek tek ayıklar"], "Uç portta BPDU görülmemelidir. Görülürse oraya bir switch takılmıştır."],
+["Misafir kuralında 10.0.0.0/8 engellenmeden önce neden DHCP’ye izin verilir?", "Kira yenileme isteği içerideki sunucuya gider", ["Misafir ilk adresini DNS üzerinden aldığı için", "ACL en az iki satır istediği için", "İnternet trafiği DHCP içinde taşındığı için"], "Yenileme isteği doğrudan sunucu adresine gönderilir. İzin yoksa kira bitince bağlantı kopar."],
+["Saniyede 5 ping giderken 15 paket kayboldu. Kesinti kaç saniyedir?", "3 saniye", ["15 saniye", "5 saniye", "0,3 saniye"], "Paketler 0,2 saniye arayla gider. 15 × 0,2 = 3."],
+["4 kat switch’i, her biri 2 fiberle çekirdeğe bağlı. Bu hatlar için kaç fiber modül gerekir?", "16", ["8", "4", "32"], "Sekiz hat var, her hattın iki ucuna birer modül takılır."]
+],
+protokol: [
+["TCP göndericisi üç yinelenen ACK alınca ne yapar?", "Süreyi beklemeden kayıp parçayı yeniden gönderir", ["Bağlantıyı kapatıp el sıkışmayı baştan başlatır", "Pencereyi iki katına çıkarır", "UDP’ye geçer"], "Buna hızlı yeniden gönderim denir. Yinelenen ACK’ler sonraki parçaların ulaştığını gösterir."],
+["Yavaş başlangıçta tıkanıklık penceresi nasıl büyür?", "Her RTT’de yaklaşık iki katına çıkar", ["Her RTT’de bir parça artar", "Hiç değişmez", "Her ACK’te yarıya iner"], "Adı yavaş olsa da üstel büyür. Eşik değerine gelince doğrusal artışa geçer."],
+["IPv4 başlığında IHL alanı 5 ise başlık kaç bayttır?", "20", ["5", "40", "60"], "IHL 4 baytlık birimlerle sayar: 5 × 4 = 20."],
+["DF biti açık 1500 baytlık paket, MTU’su 1400 olan hatta gelirse ne olur?", "Atılır, gönderene ICMP mesajı döner", ["İkiye bölünüp karşı tarafta router’da birleştirilir", "Sıkıştırılıp geçirilir", "Başlığı silinip geçirilir"], "DF “bölme” demektir. Router ICMP tür 3 kod 4 ile izin verilen boyu bildirir."],
+["Alıcı penceresi 65.535 bayt, RTT 100 ms. En yüksek hız yaklaşık kaçtır?", "5,2 Mbps", ["52 Mbps", "0,65 Mbps", "100 Mbps"], "65.535 × 8 = 524.280 bit. 0,1 saniyede bir gönderilir: yaklaşık 5,2 Mbps."],
+["1 MHz bant genişliği ve 30 dB SNR için Shannon sınırı yaklaşık kaçtır?", "10 Mbps", ["30 Mbps", "1 Mbps", "3 Mbps"], "30 dB, 1000 kat demektir. log2(1001) yaklaşık 10. 1 MHz × 10 = 10 Mbps."],
+["TTL değeri sıfıra inen paketi atan router ne gönderir?", "ICMP süre aşıldı mesajı", ["TCP RST", "ARP isteği", "ICMP yankı cevabı"], "traceroute bu mesajlardan yararlanarak yoldaki router’ları bulur."],
+["IPv4 başlığındaki protokol alanı 17 ise içeride ne vardır?", "UDP", ["TCP", "ICMP", "OSPF"], "TCP 6, ICMP 1, OSPF 89 numaradır."],
+["1500 baytlık paketin 1 Gbps hatta iletim süresi nedir?", "12 µs", ["1,2 µs", "120 µs", "1,5 ms"], "12.000 bit / 1.000.000.000 = 0,000012 saniye."],
+["TCP’de alıcının “şimdilik gönderme” demesini hangi alan sağlar?", "Pencere", ["Sıra numarası", "Acil işaretçisi", "Kaynak port"], "Pencere 0 olunca gönderen durur, alıcı yer açınca yeni pencere bildirir."]
+],
+plan: [
+["10.8.12.0/24 ile 10.8.15.0/24 arasındaki dört ağın özeti hangisidir?", "10.8.12.0/22", ["10.8.12.0/23", "10.8.8.0/22", "10.8.0.0/20"], "Dört tane /24 iki bit eder: /22. 12, 4’ün katı olduğu için sınırda başlar."],
+["10.8.13.0/24 ile 10.8.16.0/24 arasındaki dört ağ neden tek bir /22 olmaz?", "Başlangıç dördün katı değil", ["Dört ağ hiçbir zaman özetlenemez, en az sekiz gerekir", "10 ile başlayan adresler özetlenmez", "/22 yalnızca IPv6’da vardır"], "/22 üçüncü oktette 4’er atlar: 12, 16, 20. Bu dört ağ iki bloğa yayılır."],
+["0.0.3.255 wildcard’ı hangi maskeye karşılık gelir?", "/22", ["/24", "/23", "/21"], "255.255.255.255’ten çıkarırsan 255.255.252.0 kalır."],
+["Router’lar arası hatta /31 kullanınca kaç adres kullanılabilir?", "2", ["0", "1", "4"], "Noktadan noktaya hatta ağ ve yayın adresine gerek yoktur, iki adres de kullanılır."],
+["Bir /48 IPv6 aralığından kaç tane /64 çıkar?", "65.536", ["256", "16", "4.096"], "64 − 48 = 16 bit. 2 üzeri 16 = 65.536."],
+["Tabloda 10.0.0.0/8, 10.1.0.0/16 ve 10.1.2.0/24 var. 10.1.3.9 hangisine gider?", "10.1.0.0/16", ["10.1.2.0/24", "10.0.0.0/8", "Varsayılan rotaya"], "Uyan öneklerin en uzunu seçilir. /24 bu adresi kapsamaz."],
+["VLSM ile bölerken neden en büyük ağdan başlanır?", "Büyük bloklar kendi sınırına otursun, boşluk kalmasın", ["Küçük ağlar yayın adresi kullanamadığı için", "Router en büyük ağı ilk sıraya yazmak zorunda olduğu için", "DHCP yalnızca büyük ağda çalışır"], "Küçükten başlarsan büyük blok için sınıra kadar atlaman gerekir ve arada boşluk kalır."]
+],
+kampus: [
+["LACP ile birleştirilmiş 2 × 10 Gbps hatta tek bir TCP akışı en çok kaç Gbps görür?", "10", ["20", "5", "40"], "Akış tek hatta sabitlenir ki paketlerin sırası bozulmasın."],
+["VXLAN kaç farklı ağ numarası sağlar?", "Yaklaşık 16 milyon", ["4094", "65.536", "Yaklaşık 4 milyar"], "VNI 24 bittir: 2 üzeri 24 = 16.777.216."],
+["IPv4 üzerinde VXLAN çerçeveye yaklaşık kaç bayt ekler?", "50", ["4", "20", "500"], "Dış Ethernet 14, IP 20, UDP 8, VXLAN 8 bayt. Bu yüzden taşıyan ağda MTU büyütülür."],
+["STP’de kök köprü nasıl seçilir?", "En düşük köprü kimliği kazanır", ["En çok portu olan kazanır", "En yüksek MAC adresi kazanır", "İlk açılan switch kazanır"], "Kimlik öncelik ve MAC adresinden oluşur. Önceliği elle düşürerek seçimi sen yaparsın."],
+["Ethernet çerçevesinin en küçük boyu kaç bayttır?", "64", ["46", "128", "1500"], "Kısa veri 46 bayta doldurulur, başlık ve FCS ile 64 olur."],
+["MLAG bağlı sunucuya ne sağlar?", "İki ayrı switch’e tek bir LACP grubuyla bağlanmayı", ["Kabloyu 200 metreye kadar uzatmayı", "STP’yi hızlandırmayı", "Tek switch’teki iki portu ayrı VLAN’lara bölmeyi"], "İki switch karşıya tek cihaz gibi görünür. Biri kapanınca bağlantı sürer."],
+["EVPN, MAC adreslerini switch’ler arasında ne ile dağıtır?", "BGP", ["OSPF", "STP", "ARP yayını"], "Adresler yayınla öğrenilmek yerine kontrol düzleminde duyurulur."],
+["Leaf-spine yapısında her leaf nereye bağlanır?", "Bütün spine’lara", ["Yalnızca komşu leaf’e", "Tek bir spine’a", "Bütün leaf’lere"], "Böylece iki sunucu arasındaki yol her zaman aynı uzunluktadır."],
+["OM4 fiberde 10GBASE-SR en çok yaklaşık kaç metre gider?", "400", ["82", "2000", "10.000"], "OM3’te 300, OM4’te 400 metredir. Daha uzağı için tek modlu fiber gerekir."],
+["Uç portta PortFast ne kazandırır?", "Port hemen iletime geçer", ["Portun hızı iki katına çıkar", "Port trunk olur", "PoE gücü artar"], "Dinleme ve öğrenme beklenmez. Bu yüzden yalnızca uç cihaz bağlı portta açılır."]
+],
+rota: [
+["Aynı önek hem statik hem OSPF ile öğrenildi. Hangisi tabloya girer?", "Statik", ["OSPF", "İkisi birden", "Hiçbiri"], "Yönetim uzaklığı küçük olan seçilir: statik 1, OSPF 110."],
+["OSPF 10.1.0.0/16, statik 10.0.0.0/8 biliyor. 10.1.5.5 hangisine gider?", "OSPF’in /16 rotasına", ["Statiğin /8 rotasına", "Varsayılan rotaya", "İkisine sırayla"], "Önekler farklıysa önce en uzun eşleşmeye bakılır. Yönetim uzaklığı yalnızca aynı önekte karşılaştırılır."],
+["OSPF referansı 100 Mbps iken 1 Gbps ve 10 Gbps hatların maliyeti nedir?", "İkisi de 1", ["1 ve 10", "10 ve 1", "100 ve 1000"], "En küçük maliyet 1’dir, aradaki fark görünmez. Referans bant genişliği bütün cihazlarda büyütülür."],
+["Yayın ağında OSPF DR kapanırsa görevi kim üstlenir?", "BDR", ["En yeni açılan router", "En düşük kimlikli router", "Hiç kimse, ağ durur"], "BDR komşuluklarını önceden kurmuştur, geçiş çabuk olur."],
+["BGP, kendi AS numarasını yol listesinde görünce ne yapar?", "Rotayı reddeder", ["Rotayı öne alır", "Oturumu kapatır", "Numarayı siler"], "Rota dönüp dolaşıp kendisine gelmiştir. Döngü böyle önlenir."],
+["BGP komşuları hangi porttan konuşur?", "TCP 179", ["UDP 520", "TCP 443", "UDP 179"], "OSPF doğrudan IP üzerinde çalışır (protokol 89), BGP ise TCP kullanır."],
+["Yerel tercih (local preference) neyi etkiler?", "Kurumdan çıkan trafiğin hangi hattı seçeceğini", ["Dışarıdan gelen trafiğin hangi operatörü seçeceğini", "OSPF alan numarasını", "Paketin TTL değerini"], "AS içinde yayılır ve yüksek olan kazanır. Gelen trafiği etkilemek için AS yolu uzatma gibi yöntemler kullanılır."],
+["OSPF varken yedek duracak statik rotanın yönetim uzaklığı kaç olabilir?", "200", ["1", "90", "110"], "110’dan büyük olmalı ki OSPF rotası varken devreye girmesin. Buna yüzer statik rota denir."],
+["Eşit maliyetli iki yol varsa router ne yapar?", "Akışları iki yola dağıtır", ["Her zaman ilk yolu kullanır", "İki yolu da kapatır", "Her paketi iki yoldan birden gönderir"], "Buna ECMP denir. Aynı akışın paketleri aynı yoldan gider."],
+["VRRP ne tür bir arızayı gizler?", "Ağ geçidi cihazının kapanmasını", ["Kullanıcı kablosunun kopmasını", "DNS kaydının yanlış girilmesini", "Sunucu diskinin dolmasını"], "Sanal adresi yedek cihaz üstlenir, kullanıcıda ayar değişmez."]
+],
+isletme: [
+["SNMPv2c yerine v3 kullanmanın asıl sebebi nedir?", "Kimlik doğrulama ve şifreleme sağlar", ["Daha çok cihazı aynı anda izleyebilir", "TCP zorunludur", "Yalnızca v3 trap gönderebilir"], "v2c’de topluluk adı ağda açık gider, yakalayan okur."],
+["TLS 1.3’te ilk bağlantının el sıkışması kaç gidiş dönüş sürer?", "1", ["2", "3", "4"], "TLS 1.2’de 2’ydi. TCP’nin kendi el sıkışması buna dahil değildir."],
+["5 dakikalık ortalama %40 görünüyor ama ses kesiliyor. En olası açıklama nedir?", "Ortalama, kısa süreli dolmaları gizliyor", ["%40 kullanımda paket kaybı her zaman olur", "Ses hiç bant genişliği kullanmaz", "Ölçüm yalnızca gece yapılır"], "Birkaç saniyelik %100 doluluk ortalamada kaybolur. Aralığı kısalt, kuyruk düşmelerine bak."],
+["Ses paketleri genelde hangi DSCP sınıfıyla işaretlenir?", "EF (46)", ["BE (0)", "CS1 (8)", "AF11 (10)"], "EF, gecikmeye duyarlı trafiğe öncelikli kuyruk verilmesini ister."],
+["Dijital imzayı üretmek için hangi anahtar kullanılır?", "İmzalayanın özel anahtarı", ["Alıcının açık anahtarı", "İmzalayanın açık anahtarı", "Ortak oturum anahtarı"], "Herkes açık anahtarla doğrulayabilir, ama yalnızca sahibi imzalayabilir."],
+["İleri gizlilik (forward secrecy) ne sağlar?", "Sunucu anahtarı sonradan çalınsa da eski kayıtlar açılamaz", ["Parola hiçbir zaman değiştirilmek zorunda kalmaz", "Sertifikanın süresi dolmaz", "Trafik daha hızlı akar"], "Her oturum için geçici anahtar üretilir ve oturum bitince silinir."],
+["Syslog’da en acil önem derecesi hangi sayıdır?", "0", ["7", "1", "10"], "0 acil durum, 7 hata ayıklama. Sayı küçüldükçe önem artar."],
+["Otomasyonda bir işin “idempotent” olması ne demektir?", "Kaç kez çalışırsa çalışsın sonuç aynı olur", ["Yalnızca bir kez çalıştırılabilir", "Bütün cihazlarda aynı saniyede başlar", "Hata olunca durmaz"], "Ayar zaten doğruysa hiçbir şey değişmez. Bu yüzden güvenle tekrar çalıştırılır."],
+["802.1X ne yapar?", "Kimlik doğrulanmadan portu trafiğe açmaz", ["Portları tek hatta birleştirir", "Kabloya güç verir", "VLAN etiketini çerçeveden siler"], "Kullanıcı veya cihaz, RADIUS sunucusunda doğrulandıktan sonra ağa alınır."],
+["Genişletilmiş ACL’de sıra neden önemlidir?", "İlk uyan satır uygulanır, gerisine bakılmaz", ["Son satır her zaman önce okunur", "Satırlar numaraya göre toplanır", "Cihaz yalnızca ilk satırı saklar"], "Genel bir permit, altındaki özel deny satırını etkisiz bırakır."]
 ]
 };
