@@ -14,6 +14,12 @@ Kablodan yönlendirmeye Türkçe bilgisayar ağları eğitimi. Telefon için tas
 |---|---|---|
 | ![Çözümlü soru](ekran-goruntuleri/4-soru.png) | ![Sanal switch görevi](ekran-goruntuleri/5-sanal-switch.png) | ![İlerleme ekranı](ekran-goruntuleri/6-durumum.png) |
 
+### Temeli olanlar için ayrı modüller
+
+| Modüller | Arıza vakası |
+|---|---|
+| <img src="ekran-goruntuleri/7-moduller.png" width="320" alt="Temelim var seçilince açılan modüller"> | <img src="ekran-goruntuleri/8-vaka.png" width="320" alt="Adım adım çözülen arıza vakası"> |
+
 ## Neler var
 
 - **67 ders, iki ayrı yol.** Açılışta seviyeni seçersin, menü, dersler ve sorular ona göre değişir:
